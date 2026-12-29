@@ -1,6 +1,6 @@
 """
 NexusRAG Enterprise Control Center & Interactive Multi-Agent Research Interface.
-Communicates exclusively with the decoupled FastAPI backend over HTTP / SSE.
+Communicates exclusively with the decoupled FastAPI backend over HTTP / SSE with tenant isolation.
 """
 
 import json
@@ -52,15 +52,26 @@ st.markdown(
 # ==================== SESSION STATE ====================
 if "api_base_url" not in st.session_state:
     st.session_state.api_base_url = DEFAULT_API_URL
+if "tenant_id" not in st.session_state:
+    st.session_state.tenant_id = "default"
+if "api_auth_token" not in st.session_state:
+    st.session_state.api_auth_token = os.getenv("API_AUTH_TOKEN", "")
 if "chat_history" not in st.session_state:
     st.session_state.chat_history = []
+
+
+def _headers() -> Dict[str, str]:
+    headers = {"X-Tenant-ID": st.session_state.tenant_id or "default"}
+    if st.session_state.api_auth_token:
+        headers["X-API-Key"] = st.session_state.api_auth_token
+    return headers
 
 
 def _api_get(path: str, params: Optional[Dict[str, Any]] = None, timeout: float = 10.0) -> Optional[Dict[str, Any]]:
     url = f"{st.session_state.api_base_url}{path}"
     try:
         with httpx.Client(timeout=timeout) as client:
-            resp = client.get(url, params=params)
+            resp = client.get(url, params=params, headers=_headers())
             resp.raise_for_status()
             return resp.json()
     except Exception:
@@ -70,14 +81,19 @@ def _api_get(path: str, params: Optional[Dict[str, Any]] = None, timeout: float 
 # ==================== SIDEBAR ====================
 with st.sidebar:
     st.markdown("## ⚡ NexusRAG")
-    st.markdown("*Decoupled FastAPI + Multi-Agent GraphRAG*")
+    st.markdown("*Multi-Tenant FastAPI + GraphRAG*")
     st.markdown("---")
 
-    with st.expander("🌐 Backend Connection", expanded=False):
+    with st.expander("🌐 Workspace & Connection", expanded=False):
+        tenant_in = st.text_input("Workspace / Tenant ID", value=st.session_state.tenant_id)
+        if tenant_in:
+            st.session_state.tenant_id = tenant_in.strip()
         api_in = st.text_input("FastAPI Base URL", value=st.session_state.api_base_url)
         if api_in:
             st.session_state.api_base_url = api_in.strip().rstrip("/")
-        st.caption("API keys are configured server-side via `.env` on the FastAPI service.")
+        auth_in = st.text_input("API Auth Token (optional)", value=st.session_state.api_auth_token, type="password")
+        st.session_state.api_auth_token = auth_in.strip()
+        st.caption("LLM/Vector API keys are configured server-side via `.env`.")
 
     health_data = _api_get("/api/v1/health", timeout=3.0)
     docs_stats = _api_get("/api/v1/documents", timeout=3.0) if health_data else None
@@ -94,6 +110,7 @@ with st.sidebar:
         type=["pdf", "png", "jpg", "jpeg", "txt", "md", "csv"],
         accept_multiple_files=True,
     )
+    use_async_queue = st.checkbox("Run via Async Background Job Queue", value=True)
 
     if uploaded_files and st.button("🚀 Process & Index Documents"):
         with st.spinner("Uploading & indexing via FastAPI Gateway..."):
@@ -106,25 +123,48 @@ with st.sidebar:
                     try:
                         resp = client.post(
                             f"{st.session_state.api_base_url}/api/v1/upload",
+                            params={"async_mode": str(use_async_queue).lower()},
+                            headers=_headers(),
                             files={"file": (uf.name, uf.read(), uf.type or "application/octet-stream")},
                         )
                         resp.raise_for_status()
                         data = resp.json()
-                        total_chunks += data.get("child_chunks", 0)
-                        total_triples += data.get("graph_triples", 0)
+
+                        if resp.status_code == 202 and "job_id" in data:
+                            job_id = data["job_id"]
+                            while data.get("status") in ("queued", "processing"):
+                                time.sleep(0.3)
+                                poll = client.get(
+                                    f"{st.session_state.api_base_url}/api/v1/jobs/{job_id}",
+                                    headers=_headers(),
+                                )
+                                poll.raise_for_status()
+                                data = poll.json()
+                            if data.get("status") == "failed":
+                                raise RuntimeError(data.get("error", "Background job failed"))
+                            summary = data.get("result") or {}
+                            total_chunks += summary.get("child_chunks", 0)
+                            total_triples += summary.get("graph_triples", 0)
+                        else:
+                            total_chunks += data.get("child_chunks", 0)
+                            total_triples += data.get("graph_triples", 0)
                     except Exception as exc:
                         errors.append(f"{uf.name}: {exc}")
 
             if errors:
                 st.error("Some uploads failed:\n" + "\n".join(errors))
             if total_chunks > 0 or not errors:
-                st.success(f"Indexed {total_chunks} atomic chunks & {total_triples} Graph relations!")
+                st.success(
+                    f"Tenant `{st.session_state.tenant_id}` indexed {total_chunks} atomic chunks "
+                    f"& {total_triples} Graph relations!"
+                )
                 st.rerun()
 
     st.markdown("---")
     st.markdown("### 📊 Engine Status")
     if health_data:
         key_status = health_data.get("key_status", {})
+        st.markdown(f"**Workspace Tenant:** `{st.session_state.tenant_id}`")
         st.markdown("**FastAPI Gateway:** 🟢 Connected")
         st.markdown(f"**Gemini API:** {'🟢 Active' if key_status.get('GEMINI_API_KEY') else '🔴 Missing'}")
         st.markdown(f"**Qdrant Cloud:** {'🟢 Active' if key_status.get('QDRANT_URL') else '🟡 Local Memory'}")
@@ -140,10 +180,13 @@ with st.sidebar:
     else:
         st.markdown("**FastAPI Gateway:** 🔴 Offline")
 
-    if st.button("🗑️ Clear All Indexed Data"):
+    if st.button("🗑️ Clear Tenant Indexed Data"):
         try:
             with httpx.Client(timeout=15.0) as client:
-                client.delete(f"{st.session_state.api_base_url}/api/v1/documents").raise_for_status()
+                client.delete(
+                    f"{st.session_state.api_base_url}/api/v1/documents",
+                    headers=_headers(),
+                ).raise_for_status()
             st.session_state.chat_history = []
             st.rerun()
         except Exception as exc:
@@ -161,7 +204,10 @@ tab_chat, tab_graph, tab_inspector, tab_ragas = st.tabs([
 # ----------------- TAB 1: CHAT -----------------
 with tab_chat:
     st.markdown("### 🧠 NexusRAG Autonomous Research Interface")
-    st.markdown("Autonomous query decomposition, parallel multi-source retrieval, isolated Python sandbox, and live SSE streaming.")
+    st.markdown(
+        f"Active tenant namespace: `{st.session_state.tenant_id}` — parallel multi-source retrieval, "
+        "isolated Python sandbox, and live SSE streaming."
+    )
 
     col_s1, col_s2 = st.columns([3, 1])
     with col_s1:
@@ -240,6 +286,7 @@ with tab_chat:
                     with client.stream(
                         "POST",
                         f"{st.session_state.api_base_url}/api/v1/chat/stream",
+                        headers=_headers(),
                         json=payload,
                     ) as resp:
                         resp.raise_for_status()
@@ -319,7 +366,7 @@ with tab_chat:
 # ----------------- TAB 2: KNOWLEDGE GRAPH -----------------
 with tab_graph:
     st.markdown("### 🕸️ GraphRAG Knowledge Graph Explorer")
-    st.markdown("Visualizes extracted entity-relation-entity triples fetched from `/api/v1/visualize`.")
+    st.markdown(f"Visualizes extracted entity-relation-entity triples for tenant `{st.session_state.tenant_id}`.")
 
     vis_data = _api_get("/api/v1/visualize", params={"limit": 100})
     if vis_data and vis_data.get("total_nodes", 0) > 0:
@@ -343,7 +390,7 @@ with tab_graph:
 # ----------------- TAB 3: DOCUMENT INSPECTOR -----------------
 with tab_inspector:
     st.markdown("### 📑 Parent-Child Document Hierarchy Inspector")
-    st.markdown("Inspects child chunks and linked parent sections fetched from `/api/v1/documents/inspect`.")
+    st.markdown(f"Inspects child chunks and linked parent sections for tenant `{st.session_state.tenant_id}`.")
 
     inspect_data = _api_get("/api/v1/documents/inspect", params={"limit": 100})
     chunks = inspect_data.get("child_chunks", []) if inspect_data else []
@@ -400,6 +447,7 @@ with tab_ragas:
                     t0 = time.time()
                     chat_resp = client.post(
                         f"{st.session_state.api_base_url}/api/v1/chat",
+                        headers=_headers(),
                         json={"query": t_q},
                     )
                     chat_resp.raise_for_status()
@@ -411,6 +459,7 @@ with tab_ragas:
                     ]
                     eval_resp = client.post(
                         f"{st.session_state.api_base_url}/api/v1/evaluate",
+                        headers=_headers(),
                         json={
                             "query": t_q,
                             "generation": chat_data.get("answer", ""),

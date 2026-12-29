@@ -1,0 +1,85 @@
+%PDF-1.4
+1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+2 0 obj << /Type /Pages /Kids [4 0 R 6 0 R 8 0 R] /Count 3 >> endobj
+3 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj
+4 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >> endobj
+5 0 obj << /Length 757 >> stream
+BT /F1 11 Tf 50 750 Td 16 TL
+(APEX CLOUD SYSTEMS INC. - FORM 10-K \(FISCAL YEAR 2025\)) Tj
+T* (Item 1. Business Overview & Executive Summary) Tj
+T* (Apex Cloud Systems Inc. is headquartered in Austin, Texas and provides enterprise GPU clusters,) Tj
+T* (managed vector databases, and AI orchestration infrastructure across North America and Europe.) Tj
+T* (Consolidated FY2025 revenue reached $842.0 million, increasing from $680.0 million in FY2024.) Tj
+T* (Cash and short-term marketable securities totaled $215.4 million at December 31, 2025.) Tj
+T* (Total long-term debt stood at $140.0 million, while consolidated R&D spending totaled $118.0 million.) Tj
+T* (Total full-time headcount reached 2,450 employees at year-end, up from 2,100 in FY2024.) Tj
+ET
+endstream endobj
+6 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >> endobj
+7 0 obj << /Length 1463 >> stream
+BT /F1 11 Tf 50 750 Td 16 TL
+(Item 7. Management Discussion of Segment Financial Performance \(FY2024 vs FY2025\)) Tj
+T* (The table below summarizes revenue \(in $ millions\) and FY2025 operating margin by segment.) Tj
+ET
+0.5 w
+50 685 m 540 685 l S
+50 661 m 540 661 l S
+50 637 m 540 637 l S
+50 613 m 540 613 l S
+50 589 m 540 589 l S
+50 685 m 50 589 l S
+230 685 m 230 589 l S
+330 685 m 330 589 l S
+430 685 m 430 589 l S
+540 685 m 540 589 l S
+BT /F1 10 Tf 56 669 Td (Business Segment) Tj ET
+BT /F1 10 Tf 236 669 Td (FY24 Rev \($M\)) Tj ET
+BT /F1 10 Tf 336 669 Td (FY25 Rev \($M\)) Tj ET
+BT /F1 10 Tf 436 669 Td (FY25 Op Margin) Tj ET
+BT /F1 10 Tf 56 645 Td (Cloud Compute & GPU) Tj ET
+BT /F1 10 Tf 236 645 Td (310.0) Tj ET
+BT /F1 10 Tf 336 645 Td (448.0) Tj ET
+BT /F1 10 Tf 436 645 Td (28.5%) Tj ET
+BT /F1 10 Tf 56 621 Td (Managed Data Platform) Tj ET
+BT /F1 10 Tf 236 621 Td (220.0) Tj ET
+BT /F1 10 Tf 336 621 Td (264.0) Tj ET
+BT /F1 10 Tf 436 621 Td (34.0%) Tj ET
+BT /F1 10 Tf 56 597 Td (Professional Services) Tj ET
+BT /F1 10 Tf 236 597 Td (150.0) Tj ET
+BT /F1 10 Tf 336 597 Td (130.0) Tj ET
+BT /F1 10 Tf 436 597 Td (11.2%) Tj ET
+BT /F1 11 Tf 50 540 Td 16 TL
+(Consolidated operating expenses in FY2025 were $495.0 million versus $425.0 million in FY2024.) Tj
+T* (International revenue accounted for 32.0% of FY2025 consolidated revenue \($269.44 million\).) Tj
+T* (Capital expenditures rose to $96.0 million in FY2025, compared to $72.0 million in FY2024.) Tj
+ET
+endstream endobj
+8 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 9 0 R >> endobj
+9 0 obj << /Length 800 >> stream
+BT /F1 11 Tf 50 750 Td 16 TL
+(Item 8. Corporate Ownership, Acquisitions & Reliability Operations) Tj
+T* (Apex Cloud Systems Inc. owns Helios Compute LLC \(incorporated in Delaware\).) Tj
+T* (Apex Cloud Systems Inc. acquired VectorMesh Analytics Ltd. in March 2025 for $62.5 million in cash.) Tj
+T* (Apex Cloud Systems Inc. partnered with Borealis Grid Corp for renewable power procurement.) Tj
+T* (Helios Compute LLC handles North American colocation capacity and wholesale power contracts.) Tj
+T* (Managed Data Platform maintains a 99.99% uptime SLA across three availability zones.) Tj
+T* (Migrating the metadata index to NVMe-backed storage nodes cut P99 query latency from 142 ms to 38 ms.) Tj
+T* (Annual SOC 2 Type II and ISO 27001 compliance audits completed with zero critical findings.) Tj
+ET
+endstream endobj
+xref
+0 10
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000127 00000 n 
+0000000197 00000 n 
+0000000323 00000 n 
+0000001131 00000 n 
+0000001257 00000 n 
+0000002772 00000 n 
+0000002898 00000 n 
+trailer << /Size 10 /Root 1 0 R >>
+startxref
+3749
+%%EOF

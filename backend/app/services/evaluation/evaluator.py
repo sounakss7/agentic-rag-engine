@@ -39,7 +39,7 @@ class NexusEvaluator:
 
     def _eval_faithfulness(self, generation: str, contexts: List[str]) -> float:
         if get_genai_client():
-            ctx_text = "\n".join([f"- {c[:400]}" for c in contexts[:5]])
+            ctx_text = "\n".join([f"- {c[:1200]}" for c in contexts[:5]])
             prompt = (
                 "You are an evaluator assessing RAG Faithfulness.\n"
                 "Determine the fraction (0.0 to 1.0) of statements in the Generated Answer that are supported by the Context.\n"
@@ -64,7 +64,7 @@ class NexusEvaluator:
 
     def _eval_context_precision(self, query: str, contexts: List[str]) -> float:
         if get_genai_client():
-            ctx_text = "\n".join([f"Chunk {i + 1}: {c[:300]}" for i, c in enumerate(contexts[:5])])
+            ctx_text = "\n".join([f"Chunk {i + 1}: {c[:1200]}" for i, c in enumerate(contexts[:5])])
             prompt = (
                 "You are an evaluator assessing Context Precision.\n"
                 "Determine the proportion (0.0 to 1.0) of retrieved chunks that contain relevant factual signal for the question.\n"

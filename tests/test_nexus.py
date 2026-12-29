@@ -1,16 +1,27 @@
 """
 NexusRAG Comprehensive Automated Verification Test Suite.
-Runs offline with mocked external APIs (Gemini, Qdrant, Tavily) as well as real FastAPI integration tests.
+Runs offline with mocked external APIs plus FastAPI integration tests covering:
+- HTTP-decoupled Streamlit UI
+- Lazy ServiceContainer + FastAPI lifespan warmup
+- Multi-page PDF + table extraction & transparent PNG flattening
+- Parent-Child hierarchical chunking & 2-hop GraphRAG traversal
+- AST-validated, subprocess-isolated Python Code Sandbox (math, RCE block, timeout)
+- Multi-tenant isolation (Qdrant filter, BM25, GraphRAG, disk state, job ownership)
+- Constant-time API key authentication & sliding-window rate limiting
+- Async background ingestion job queue (202 -> polling -> completed)
+- Reproducible 30-question ablation benchmark pipeline
 """
 
 import ast
 import io
 import json
+import time
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import backend.app.core.container as container_mod
 from backend.app.core.config import settings
+from backend.app.core.security import rate_limiter
 from backend.app.main import app
 from backend.app.services.agents.code_executor import CodeExecutionSandbox
 from backend.app.services.agents.critic import CitationVerificationCritic
@@ -43,7 +54,7 @@ def test_lazy_container_and_lifespan_warmup(tmp_path):
     container_mod._container = None
     assert container_mod._container is None
 
-    container_mod.reset_container(persist_path=str(tmp_path / "lifespan_state.json"))
+    container_mod.reset_container(tenant_data_dir=str(tmp_path / "tenants"))
     with TestClient(app) as client:
         assert hasattr(app.state, "container")
         res = client.get("/api/v1/health")
@@ -51,15 +62,20 @@ def test_lazy_container_and_lifespan_warmup(tmp_path):
         assert res.json()["status"] == "healthy"
 
 
-def test_layout_aware_table_and_image_parsing():
-    """Verify CSV table extraction and transparent RGBA PNG flattening without crashes."""
+def test_layout_aware_table_pdf_and_image_parsing():
+    """Verify 3-page PDF table extraction, CSV table extraction, and transparent RGBA PNG flattening."""
     parser = LayoutAwareParser()
-    csv_bytes = b"Quarter,Revenue,Growth\nQ1,$10.5B,12%\nQ2,$12.0B,15%\nQ3,$14.2B,18%\n"
-    pages = parser.parse_document(csv_bytes, "financials.csv")
 
+    pdf_path = Path(__file__).resolve().parent.parent / "evals" / "sample_10k_filing.pdf"
+    pdf_pages = parser.parse_document(pdf_path.read_bytes(), pdf_path.name)
+    assert len(pdf_pages) == 3
+    assert len(pdf_pages[1]["tables"]) >= 1
+    assert "Cloud Compute & GPU" in pdf_pages[1]["tables"][0]
+
+    csv_bytes = b"Quarter,Revenue,Growth\nQ1,$10.5B,12%\nQ2,$12.0B,15%\n"
+    pages = parser.parse_document(csv_bytes, "financials.csv")
     assert len(pages) == 1
     assert "| Q1 | $10.5B | 12% |" in pages[0]["text"]
-    assert len(pages[0]["tables"]) >= 1
 
     img = Image.new("RGBA", (64, 64), (255, 0, 0, 128))
     buf = io.BytesIO()
@@ -75,10 +91,10 @@ def test_parent_child_hierarchical_chunking():
     pages_data = [{
         "page": 1,
         "text": (
-            "NexusRAG is an enterprise research system that integrates Knowledge Graphs with vector search. "
+            "NexusRAG is a multi-tenant research system that integrates Knowledge Graphs with vector search. "
             "It incorporates an autonomous planner that decomposes complex queries into parallel tasks. "
             "Furthermore, it includes a Python Code Interpreter sandbox to eliminate math hallucinations. "
-            "This ensures 100 percent numerical precision across financial reports."
+            "This ensures numerical precision across financial reports."
         ),
         "tables": [],
         "ocr_used": False,
@@ -141,7 +157,7 @@ def test_python_code_interpreter_sandbox():
 def test_incremental_indexing_and_clear(tmp_path):
     """Verify multi-document accumulation, persistence, and clean clear()."""
     state_file = tmp_path / "index_state.json"
-    service = HybridRetrievalService(persist_path=str(state_file))
+    service = HybridRetrievalService(persist_path=str(state_file), tenant_id="acme")
     chunker = HierarchicalChunker()
 
     c1, p1 = chunker.process_document(
@@ -158,7 +174,7 @@ def test_incremental_indexing_and_clear(tmp_path):
     assert len(service.child_chunks) == len(c1) + len(c2)
     assert state_file.exists()
 
-    reloaded = HybridRetrievalService(persist_path=str(state_file))
+    reloaded = HybridRetrievalService(persist_path=str(state_file), tenant_id="acme")
     assert len(reloaded.sparse_search("Alpha Robotics revenue")) >= 1
     assert len(reloaded.sparse_search("Beta Semiconductor capacity")) >= 1
 
@@ -168,17 +184,33 @@ def test_incremental_indexing_and_clear(tmp_path):
     assert not state_file.exists()
 
 
-def test_vector_store_no_random_hash_fallback(monkeypatch):
-    """Verify VectorStoreService returns [] instead of random noise when Gemini key is absent."""
+def test_vector_store_tenant_filtering_and_no_random_hash(monkeypatch):
+    """Verify VectorStoreService enforces tenant_id isolation and returns [] without Gemini key."""
+    vs = VectorStoreService()
+    unit_vec = [1.0] + [0.0] * (settings.EMBEDDING_DIM - 1)
+    monkeypatch.setattr(vs, "get_embeddings_batch", lambda texts: [unit_vec for _ in texts])
+    monkeypatch.setattr(vs, "get_embedding", lambda q: unit_vec)
+    vs.index_chunks([{"chunk_id": "c1", "content": "Tenant Alpha Secret"}], tenant_id="alpha")
+    vs.index_chunks([{"chunk_id": "c1", "content": "Tenant Beta Secret"}], tenant_id="beta")
+
+    alpha_hits = vs.search("secret", tenant_id="alpha")
+    beta_hits = vs.search("secret", tenant_id="beta")
+    assert len(alpha_hits) == 1 and alpha_hits[0]["content"] == "Tenant Alpha Secret"
+    assert len(beta_hits) == 1 and beta_hits[0]["content"] == "Tenant Beta Secret"
+
+    vs.clear_collection(tenant_id="alpha")
+    assert vs.search("secret", tenant_id="alpha") == []
+    assert len(vs.search("secret", tenant_id="beta")) == 1
+
+    monkeypatch.undo()
     monkeypatch.setattr(settings, "GEMINI_API_KEY", None)
     monkeypatch.setattr(settings, "GOOGLE_API_KEY", None)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
-
-    vs = VectorStoreService()
-    assert vs.get_embedding("hello world") is None
-    assert vs.index_chunks([{"chunk_id": "c1", "content": "Test content"}]) == 0
-    assert vs.search("hello world") == []
+    vs_no_key = VectorStoreService()
+    assert vs_no_key.get_embedding("hello world") is None
+    assert vs_no_key.index_chunks([{"chunk_id": "c1", "content": "Test content"}]) == 0
+    assert vs_no_key.search("hello world") == []
 
 
 def test_critic_citation_validation():
@@ -289,9 +321,92 @@ def test_mocked_corrective_web_fallback_and_critic_retry(monkeypatch):
     assert "[1]" in res["final_answer"]
 
 
+def test_multi_tenant_auth_rate_limit_and_async_jobs(tmp_path, monkeypatch):
+    """Verify multi-tenant isolation, X-Tenant-ID validation, auth, rate limit 429, and async upload jobs."""
+    rate_limiter.reset()
+    container = container_mod.reset_container(tenant_data_dir=str(tmp_path / "tenants"))
+    try:
+        with TestClient(app) as client:
+            # 1. Invalid tenant header rejected
+            bad = client.get("/api/v1/documents", headers={"X-Tenant-ID": "../evil"})
+            assert bad.status_code == 400
+
+            # 2. Tenant A vs Tenant B isolation
+            up_a = client.post(
+                "/api/v1/upload",
+                headers={"X-Tenant-ID": "tenant_a"},
+                files={"file": ("a.txt", b"Project Falcon achieved $99M revenue.", "text/plain")},
+            )
+            assert up_a.status_code == 200
+
+            up_b = client.post(
+                "/api/v1/upload",
+                headers={"X-Tenant-ID": "tenant_b"},
+                files={"file": ("b.txt", b"Project Condor builds solar turbines.", "text/plain")},
+            )
+            assert up_b.status_code == 200
+
+            chat_b = client.post(
+                "/api/v1/chat",
+                headers={"X-Tenant-ID": "tenant_b"},
+                json={"query": "What revenue did Project Falcon achieve?"},
+            )
+            assert chat_b.status_code == 200
+            assert "$99M" not in chat_b.json()["answer"]
+
+            # Clearing tenant_a leaves tenant_b intact
+            assert client.delete("/api/v1/documents", headers={"X-Tenant-ID": "tenant_a"}).status_code == 200
+            assert client.get("/api/v1/documents", headers={"X-Tenant-ID": "tenant_a"}).json()["total_child_chunks"] == 0
+            assert client.get("/api/v1/documents", headers={"X-Tenant-ID": "tenant_b"}).json()["total_child_chunks"] >= 1
+
+            # 3. Async background ingestion job lifecycle + tenant job isolation
+            async_resp = client.post(
+                "/api/v1/upload?async_mode=true",
+                headers={"X-Tenant-ID": "tenant_a"},
+                files={"file": ("async.txt", b"Async Quantum Node achieved 400 QPS.", "text/plain")},
+            )
+            assert async_resp.status_code == 202
+            job_id = async_resp.json()["job_id"]
+
+            # Tenant B cannot read Tenant A's job
+            assert client.get(f"/api/v1/jobs/{job_id}", headers={"X-Tenant-ID": "tenant_b"}).status_code == 404
+
+            job_data = {}
+            for _ in range(30):
+                poll = client.get(f"/api/v1/jobs/{job_id}", headers={"X-Tenant-ID": "tenant_a"})
+                assert poll.status_code == 200
+                job_data = poll.json()
+                if job_data["status"] in ("completed", "failed"):
+                    break
+                time.sleep(0.05)
+            assert job_data["status"] == "completed"
+            assert job_data["result"]["child_chunks"] >= 1
+
+            # 4. Optional API Key Auth enforcement
+            monkeypatch.setattr(settings, "API_AUTH_TOKEN", "secret-token-123")
+            assert client.get("/api/v1/health").status_code == 200  # Health stays public
+            assert client.get("/api/v1/documents").status_code == 401
+            assert client.get("/api/v1/documents", headers={"Authorization": "Bearer secret-token-123"}).status_code == 200
+
+            # 5. Sliding-window rate limiting
+            monkeypatch.setattr(settings, "API_AUTH_TOKEN", None)
+            rate_limiter.reset()
+            monkeypatch.setattr(settings, "RATE_LIMIT_PER_MINUTE", 2)
+            assert client.get("/api/v1/documents", headers={"X-Tenant-ID": "rate_t"}).status_code == 200
+            assert client.get("/api/v1/documents", headers={"X-Tenant-ID": "rate_t"}).status_code == 200
+            limited = client.get("/api/v1/documents", headers={"X-Tenant-ID": "rate_t"})
+            assert limited.status_code == 429
+            assert "Retry-After" in limited.headers
+    finally:
+        rate_limiter.reset()
+        container.clear_all_tenants()
+        container_mod._container = None
+
+
 def test_fastapi_rest_evaluate_inspect_and_sse_endpoints(tmp_path):
     """Verify FastAPI REST, multi-doc /upload, /inspect, /evaluate, live SSE /chat/stream, and DELETE /documents."""
-    container = container_mod.reset_container(persist_path=str(tmp_path / "api_state.json"))
+    rate_limiter.reset()
+    container = container_mod.reset_container(tenant_data_dir=str(tmp_path / "tenants"))
     try:
         with TestClient(app) as client:
             assert client.get("/api/v1/health").status_code == 200
@@ -359,15 +474,17 @@ def test_fastapi_rest_evaluate_inspect_and_sse_endpoints(tmp_path):
             assert after_del["total_parent_sections"] == 0
             assert after_del["knowledge_graph_nodes"] == 0
     finally:
-        container.hybrid_service.clear()
+        rate_limiter.reset()
+        container.clear_all_tenants()
         container_mod._container = None
 
 
 def test_offline_ablation_benchmark_runner():
-    """Verify the reproducible evals/run_benchmark.py pipeline runs cleanly and meets sanity thresholds."""
-    report = run_benchmark(live=False)
-    assert report["total_questions"] == 12
-    assert report["negative_control_clean_abstention"] is True
+    """Verify the reproducible 30-question evals/run_benchmark.py pipeline runs cleanly."""
+    report = run_benchmark(live=False, write_output=False)
+    assert report["total_questions"] == 30
+    assert report["total_pages_parsed"] == 4
+    assert report["negative_control_abstention_rate"] == 1.0
     full = report["ablation_results"]["nexusrag_full_graph"]
     assert full["context_recall_at_4"] >= 0.9
     assert full["quantitative_sandbox_accuracy"] == 1.0

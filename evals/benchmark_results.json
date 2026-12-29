@@ -1,43 +1,51 @@
 {
-  "mode": "offline",
+  "mode": "live",
   "corpus_files": [
-    "sample_corp_filing.md",
+    "sample_10k_filing.pdf",
     "sample_subsidiary_notes.md"
   ],
-  "total_questions": 12,
+  "total_pages_parsed": 4,
+  "total_questions": 30,
   "index_stats": {
     "child_chunks": 19,
-    "parent_sections": 3,
-    "graph_nodes": 9,
-    "graph_edges": 6,
-    "graph_triples_extracted": 6
+    "parent_sections": 4,
+    "graph_nodes": 32,
+    "graph_edges": 23,
+    "graph_triples_extracted": 23
   },
   "ablation_results": {
     "naive_bm25_flat": {
-      "context_recall_at_4": 0.818,
-      "mrr": 0.727,
+      "context_recall_at_4": 0.926,
+      "mrr": 0.701,
       "multihop_recall": 1.0,
       "quantitative_sandbox_accuracy": 0.0,
-      "retrieval_p50_ms": 0.2,
-      "retrieval_p95_ms": 0.35
+      "retrieval_p50_ms": 0.35,
+      "retrieval_p95_ms": 0.61
     },
     "hybrid_parent_rerank": {
-      "context_recall_at_4": 0.818,
-      "mrr": 0.818,
-      "multihop_recall": 0.333,
+      "context_recall_at_4": 0.963,
+      "mrr": 0.781,
+      "multihop_recall": 1.0,
       "quantitative_sandbox_accuracy": 0.0,
-      "retrieval_p50_ms": 5.52,
-      "retrieval_p95_ms": 9.29
+      "retrieval_p50_ms": 806.59,
+      "retrieval_p95_ms": 968.0
     },
     "nexusrag_full_graph": {
-      "context_recall_at_4": 0.909,
-      "mrr": 0.831,
-      "multihop_recall": 0.667,
+      "context_recall_at_4": 0.963,
+      "mrr": 0.781,
+      "multihop_recall": 1.0,
       "quantitative_sandbox_accuracy": 1.0,
-      "retrieval_p50_ms": 8.78,
-      "retrieval_p95_ms": 86.94
+      "retrieval_p50_ms": 868.38,
+      "retrieval_p95_ms": 1136.24
     }
   },
-  "sandbox_p50_ms": 1345.26,
-  "negative_control_clean_abstention": true
+  "sandbox_p50_ms": 1321.93,
+  "negative_control_abstention_rate": 1.0,
+  "live_ragas_summary": {
+    "evaluated_queries": 4,
+    "avg_faithfulness": 0.5,
+    "avg_context_precision": 0.25,
+    "avg_ragas_f1": 0.25,
+    "e2e_p50_ms": 24863.85
+  }
 }

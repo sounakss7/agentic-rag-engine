@@ -1,11 +1,12 @@
 """
 NexusRAG 3-Way Hybrid Retrieval & Multi-Source Fusion Engine.
 Fuses Qdrant Dense Vectors + Lucene-Smoothed BM25 + Knowledge Graph (GraphRAG) via Reciprocal Rank Fusion.
-Supports incremental multi-document indexing, disk persistence, and full index clearing.
+Supports tenant-isolated namespaces, incremental multi-document indexing, disk persistence, and clearing.
 """
 
 import json
 import os
+import threading
 from typing import Any, Dict, List, Optional
 
 import numpy as np
@@ -32,8 +33,8 @@ from backend.app.services.retrieval.vector_store import VectorStoreService
 
 class HybridRetrievalService:
     """
-    Coordinates multi-modal retrieval across:
-    1. Dense Semantic Vectors (Qdrant Cloud / In-Memory)
+    Coordinates tenant-scoped multi-modal retrieval across:
+    1. Dense Semantic Vectors (Qdrant Cloud / In-Memory filtered by tenant_id)
     2. Sparse Lexical Matching (BM25Okapi with Lucene Smoothing)
     3. Relational Triples & Subgraphs (GraphRAG Knowledge Graph)
     4. Cross-Encoder Reranking (FlashRank)
@@ -45,11 +46,14 @@ class HybridRetrievalService:
         graph_service: Optional[GraphStoreService] = None,
         reranker_service: Optional[CrossEncoderReranker] = None,
         persist_path: Optional[str] = None,
+        tenant_id: str = "default",
     ):
         self.vector_store = vector_service or VectorStoreService()
         self.graph_store = graph_service or GraphStoreService()
         self.reranker = reranker_service or CrossEncoderReranker()
         self.persist_path = persist_path
+        self.tenant_id = tenant_id
+        self._lock = threading.RLock()
 
         self.child_chunks: List[Dict[str, Any]] = []
         self.parent_sections: Dict[str, Dict[str, Any]] = {}
@@ -73,6 +77,7 @@ class HybridRetrievalService:
         try:
             os.makedirs(os.path.dirname(self.persist_path) or ".", exist_ok=True)
             payload = {
+                "tenant_id": self.tenant_id,
                 "child_chunks": self.child_chunks,
                 "parent_sections": self.parent_sections,
                 "graph": self.graph_store.to_dict(),
@@ -80,7 +85,7 @@ class HybridRetrievalService:
             with open(self.persist_path, "w", encoding="utf-8") as f:
                 json.dump(payload, f)
         except Exception as e:
-            logger.warning(f"Failed to persist index state: {e}")
+            logger.warning(f"Failed to persist index state for tenant '{self.tenant_id}': {e}")
 
     def _load_state(self) -> None:
         if not self.persist_path or not os.path.exists(self.persist_path):
@@ -93,13 +98,13 @@ class HybridRetrievalService:
             self.graph_store.from_dict(payload.get("graph", {}))
             self._rebuild_bm25()
             if self.child_chunks and not settings.active_qdrant_url:
-                self.vector_store.index_chunks(self.child_chunks)
+                self.vector_store.index_chunks(self.child_chunks, tenant_id=self.tenant_id)
             logger.info(
-                f"Restored index state: {len(self.child_chunks)} child chunks, "
+                f"Restored tenant '{self.tenant_id}' state: {len(self.child_chunks)} child chunks, "
                 f"{len(self.parent_sections)} parent sections."
             )
         except Exception as e:
-            logger.warning(f"Failed to load persisted index state: {e}")
+            logger.warning(f"Failed to load persisted index state for tenant '{self.tenant_id}': {e}")
 
     def build_index(
         self,
@@ -107,49 +112,41 @@ class HybridRetrievalService:
         parent_sections: Dict[str, Dict[str, Any]],
         append: bool = True,
     ) -> Dict[str, Any]:
-        """
-        Indexes chunks into BM25, Qdrant Vector Store, and GraphRAG Knowledge Graph.
-        Appends incrementally by default so multiple document uploads accumulate.
-        """
+        """Indexes chunks into BM25, tenant-scoped Qdrant, and GraphRAG."""
         if not child_chunks:
             return {"status": "empty", "indexed_chunks": 0, "graph_triples": 0}
 
-        if append and self.child_chunks:
-            chunk_by_id = {c["chunk_id"]: c for c in self.child_chunks}
-            for c in child_chunks:
-                chunk_by_id[c["chunk_id"]] = c
-            self.child_chunks = list(chunk_by_id.values())
-            new_parents = {
-                pid: pdata for pid, pdata in parent_sections.items()
-                if pid not in self.parent_sections
-            }
-            self.parent_sections.update(parent_sections)
-        else:
-            if not append:
-                self.vector_store.clear_collection()
-                self.graph_store.clear()
-            self.child_chunks = list(child_chunks)
-            self.parent_sections = dict(parent_sections)
-            new_parents = parent_sections
+        with self._lock:
+            if append and self.child_chunks:
+                chunk_by_id = {c["chunk_id"]: c for c in self.child_chunks}
+                for c in child_chunks:
+                    chunk_by_id[c["chunk_id"]] = c
+                self.child_chunks = list(chunk_by_id.values())
+                new_parents = {
+                    pid: pdata for pid, pdata in parent_sections.items()
+                    if pid not in self.parent_sections
+                }
+                self.parent_sections.update(parent_sections)
+            else:
+                if not append:
+                    self.vector_store.clear_collection(tenant_id=self.tenant_id)
+                    self.graph_store.clear()
+                self.child_chunks = list(child_chunks)
+                self.parent_sections = dict(parent_sections)
+                new_parents = parent_sections
 
-        # 1. Build Sparse BM25 Index with Lucene Smoothing Floor
-        self._rebuild_bm25()
-
-        # 2. Upsert new chunks into Qdrant Vector Store
-        indexed_vectors = self.vector_store.index_chunks(child_chunks)
-
-        # 3. Extract GraphRAG triples only for newly added parent sections
-        graph_triples = self.graph_store.build_graph_from_sections(new_parents)
-
-        # 4. Persist state
-        self._save_state()
+            self._rebuild_bm25()
+            indexed_vectors = self.vector_store.index_chunks(child_chunks, tenant_id=self.tenant_id)
+            graph_triples = self.graph_store.build_graph_from_sections(new_parents)
+            self._save_state()
 
         logger.info(
-            f"Hybrid Index complete: {indexed_vectors} vector chunks upserted, "
+            f"Tenant '{self.tenant_id}' index complete: {indexed_vectors} vectors upserted, "
             f"{len(self.child_chunks)} total chunks, {graph_triples} new graph relations."
         )
         return {
             "status": "success",
+            "tenant_id": self.tenant_id,
             "indexed_chunks": len(child_chunks),
             "total_chunks": len(self.child_chunks),
             "parent_sections": len(self.parent_sections),
@@ -157,37 +154,37 @@ class HybridRetrievalService:
         }
 
     def clear(self) -> None:
-        """Clears all chunks, BM25 index, Qdrant vectors, Knowledge Graph, and persisted state."""
-        self.child_chunks = []
-        self.parent_sections = {}
-        self.bm25 = None
-        self.graph_store.clear()
-        self.vector_store.clear_collection()
-        if self.persist_path and os.path.exists(self.persist_path):
-            try:
-                os.remove(self.persist_path)
-            except Exception as e:
-                logger.warning(f"Failed to remove persisted state file: {e}")
+        """Clears only this tenant's chunks, BM25 index, Qdrant vectors, Knowledge Graph, and disk state."""
+        with self._lock:
+            self.child_chunks = []
+            self.parent_sections = {}
+            self.bm25 = None
+            self.graph_store.clear()
+            self.vector_store.clear_collection(tenant_id=self.tenant_id)
+            if self.persist_path and os.path.exists(self.persist_path):
+                try:
+                    os.remove(self.persist_path)
+                except Exception as e:
+                    logger.warning(f"Failed to remove persisted state file: {e}")
 
     def sparse_search(self, query: str, top_k: int = settings.TOP_K_SPARSE) -> List[Dict[str, Any]]:
         """BM25 lexical search using clean query terms."""
-        if not self.bm25 or not self.child_chunks:
-            return []
+        with self._lock:
+            if not self.bm25 or not self.child_chunks:
+                return []
+            tokens = query.lower().split()
+            scores = self.bm25.get_scores(tokens)
+            top_indices = np.argsort(scores)[::-1][:top_k]
 
-        tokens = query.lower().split()
-        scores = self.bm25.get_scores(tokens)
-        top_indices = np.argsort(scores)[::-1][:top_k]
-
-        results = []
-        for rank, idx in enumerate(top_indices):
-            if scores[idx] > 0:
-                chunk = self.child_chunks[idx].copy()
-                chunk["score"] = float(scores[idx])
-                chunk["rank"] = rank + 1
-                chunk["search_type"] = "sparse_bm25"
-                results.append(chunk)
-
-        return results
+            results = []
+            for rank, idx in enumerate(top_indices):
+                if scores[idx] > 0:
+                    chunk = self.child_chunks[idx].copy()
+                    chunk["score"] = float(scores[idx])
+                    chunk["rank"] = rank + 1
+                    chunk["search_type"] = "sparse_bm25"
+                    results.append(chunk)
+            return results
 
     def hybrid_search(
         self,
@@ -196,16 +193,17 @@ class HybridRetrievalService:
         top_n: int = settings.TOP_N_RERANK,
         include_graph: bool = True,
     ) -> List[Dict[str, Any]]:
-        """
-        Executes retrieval (Dense, Sparse, and optionally Graph), fuses via RRF,
-        reranks using FlashRank, and attaches Parent Section context.
-        """
+        """Executes tenant-isolated retrieval, fuses via RRF, reranks, and attaches Parent Section context."""
         if not self.child_chunks:
             return []
 
         clean_dense_query = dense_query or query
 
-        dense_hits = self.vector_store.search(clean_dense_query, top_k=settings.TOP_K_VECTOR)
+        dense_hits = self.vector_store.search(
+            clean_dense_query,
+            top_k=settings.TOP_K_VECTOR,
+            tenant_id=self.tenant_id,
+        )
         sparse_hits = self.sparse_search(query, top_k=settings.TOP_K_SPARSE)
         graph_hits = self.graph_store.search_subgraph(query, top_k=settings.TOP_K_GRAPH) if include_graph else []
 
@@ -239,11 +237,12 @@ class HybridRetrievalService:
 
         reranked = self.reranker.rerank(query, candidate_chunks, top_n=top_n)
 
-        for item in reranked:
-            pid = item.get("parent_id")
-            if pid and pid in self.parent_sections:
-                parent = self.parent_sections[pid]
-                item["parent_content"] = parent.get("content", "")
-                item["is_table"] = parent.get("metadata", {}).get("is_table", False)
+        with self._lock:
+            for item in reranked:
+                pid = item.get("parent_id")
+                if pid and pid in self.parent_sections:
+                    parent = self.parent_sections[pid]
+                    item["parent_content"] = parent.get("content", "")
+                    item["is_table"] = parent.get("metadata", {}).get("is_table", False)
 
         return reranked

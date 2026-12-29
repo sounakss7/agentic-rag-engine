@@ -1,6 +1,6 @@
 """
 NexusRAG Chat & Deep-Research Endpoints.
-Provides both standard JSON responses and real-time Server-Sent Events (SSE) streaming.
+Provides tenant-isolated JSON responses and real-time Server-Sent Events (SSE) streaming.
 """
 
 import asyncio
@@ -9,6 +9,7 @@ import threading
 from typing import Any, Dict, List, Optional
 
 from backend.app.core.container import ServiceContainer, get_container
+from backend.app.core.security import validate_tenant_id
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -45,11 +46,12 @@ class ChatResponse(BaseModel):
 @router.post("/chat", response_model=ChatResponse)
 async def execute_chat(
     request: ChatRequest,
+    tenant_id: str = Depends(validate_tenant_id),
     container: ServiceContainer = Depends(get_container),
 ):
-    """Executes the full NexusRAG multi-agent research workflow synchronously."""
+    """Executes the tenant-isolated NexusRAG multi-agent research workflow synchronously."""
     try:
-        res = container.orchestrator.run(
+        res = container.get_orchestrator(tenant_id).run(
             query=request.query,
             enabled_specialists=request.enabled_specialists,
             chat_history=request.chat_history,
@@ -72,16 +74,17 @@ async def execute_chat(
 @router.post("/chat/stream")
 async def execute_chat_stream(
     request: ChatRequest,
+    tenant_id: str = Depends(validate_tenant_id),
     container: ServiceContainer = Depends(get_container),
 ):
     """
     Streams multi-agent thought steps, tokens, code execution logs, and final verified answer
-    in real time via Server-Sent Events (SSE).
+    in real time via Server-Sent Events (SSE) for the requesting tenant.
     """
-    orchestrator = container.orchestrator
+    orchestrator = container.get_orchestrator(tenant_id)
 
     async def event_generator():
-        yield f"data: {json.dumps({'event': 'start', 'message': 'Initializing NexusRAG Orchestration Engine...'})}\n\n"
+        yield f"data: {json.dumps({'event': 'start', 'message': f'Initializing NexusRAG Orchestration Engine (tenant: {tenant_id})...'})}\n\n"
 
         loop = asyncio.get_running_loop()
         queue: asyncio.Queue = asyncio.Queue()

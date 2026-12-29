@@ -4,23 +4,29 @@ Robust multi-tier configuration using Pydantic Settings and dynamic secret resol
 """
 
 import os
+from pathlib import Path
 from typing import Dict, List, Optional
 
 from dotenv import load_dotenv
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# Load local environment variables from .env
+# Load .env from repo root (if present) without overriding explicit environment variables
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+load_dotenv(_REPO_ROOT / ".env", override=False)
 load_dotenv(override=False)
 
 # Track active degraded components
 DEGRADED_REGISTRY: Dict[str, str] = {}
 
+
 def register_degraded(component: str, reason: str = "") -> None:
     DEGRADED_REGISTRY[component] = reason
 
+
 def clear_degraded(component: str) -> None:
     DEGRADED_REGISTRY.pop(component, None)
+
 
 def get_degraded_status() -> Dict[str, str]:
     return dict(DEGRADED_REGISTRY)
@@ -30,23 +36,27 @@ class Settings(BaseSettings):
     """NexusRAG Global Enterprise Settings."""
 
     # Project metadata
-    PROJECT_NAME: str = "NexusRAG - Enterprise Autonomous Deep-Research & Graph-RAG Engine"
+    PROJECT_NAME: str = "NexusRAG - Autonomous Deep-Research & Graph-RAG Engine"
     API_V1_STR: str = "/api/v1"
     DEBUG: bool = False
 
     # LLM & Generation Models
     PRIMARY_LLM: str = "gemini-2.5-flash"
     CASCADE_MODELS: List[str] = Field(
-        default_factory=lambda: ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"]
+        default_factory=lambda: ["gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-flash-latest"]
     )
     EMBEDDING_MODEL: str = "gemini-embedding-001"
     EMBEDDING_DIM: int = 768
 
-    # API & Persistence Settings
+    # API, Security & Persistence Settings
     CORS_ORIGINS: List[str] = Field(
         default_factory=lambda: ["http://localhost:8501", "http://127.0.0.1:8501"]
     )
     INDEX_STATE_PATH: str = "data/index_state.json"
+    TENANT_DATA_DIR: str = "data/tenants"
+    API_AUTH_TOKEN: Optional[str] = None
+    RATE_LIMIT_PER_MINUTE: int = 60
+    MAX_UPLOAD_MB: int = 25
     SANDBOX_TIMEOUT_SECONDS: int = 5
 
     # Chunking & Hierarchical Ingestion
@@ -93,6 +103,10 @@ class Settings(BaseSettings):
     @property
     def active_langchain_key(self) -> Optional[str]:
         return self.LANGCHAIN_API_KEY or os.getenv("LANGCHAIN_API_KEY")
+
+    @property
+    def active_auth_token(self) -> Optional[str]:
+        return self.API_AUTH_TOKEN or os.getenv("API_AUTH_TOKEN")
 
     def key_status(self) -> Dict[str, bool]:
         return {

@@ -1,4 +1,4 @@
-# Subsidiary Operations & Debt Covenants Registry (FY2025)
+# Subsidiary Operations, Power Contracts & Debt Covenants Registry (FY2025)
 
 ## Helios Compute LLC — Infrastructure & Credit Facilities
 - Helios Compute LLC operates the Ashburn AI Data Center campus in Virginia.
@@ -8,3 +8,7 @@
 ## VectorMesh Analytics Ltd. — European R&D Division
 - VectorMesh Analytics Ltd. maintains primary R&D engineering operations in Zurich, Switzerland.
 - The Zurich engineering team builds distributed vector indexing kernels and quantized HNSW storage engines.
+
+## Borealis Grid Corp — Clean Energy Supply Agreement
+- Borealis Grid Corp operates the Columbia Hydroelectric Substation in Oregon.
+- Borealis Grid Corp supplies 180 MW of zero-carbon baseload capacity under a 10-year Power Purchase Agreement.

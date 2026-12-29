@@ -1,93 +1,36 @@
 [
-  {
-    "id": "q1_factual_hq",
-    "category": "factual",
-    "query": "Where is Apex Cloud Systems headquartered and what was its FY2025 total revenue?",
-    "expected_evidence": ["Austin, Texas", "842.0 million"],
-    "expected_answer": "$842.0 million in Austin, Texas"
-  },
-  {
-    "id": "q2_factual_acquisition",
-    "category": "factual",
-    "query": "Which company did Apex Cloud acquire in March 2025 and for how much?",
-    "expected_evidence": ["VectorMesh Analytics", "62.5 million"],
-    "expected_answer": "VectorMesh Analytics Ltd. for $62.5 million"
-  },
-  {
-    "id": "q3_factual_latency",
-    "category": "factual",
-    "query": "What reduced P99 query latency from 142 ms to 38 ms in FY2025?",
-    "expected_evidence": ["NVMe-backed storage", "38 ms"],
-    "expected_answer": "Migrating the metadata index to NVMe-backed storage nodes"
-  },
-  {
-    "id": "q4_table_margin",
-    "category": "tabular",
-    "query": "Which business segment had the highest FY2025 operating margin?",
-    "expected_evidence": ["Managed Data Platform", "34.0%"],
-    "expected_answer": "Managed Data Platform (34.0%)"
-  },
-  {
-    "id": "q5_quant_total_rev_growth",
-    "category": "quantitative",
-    "query": "Calculate the percentage increase in total revenue from FY2024 to FY2025.",
-    "expected_evidence": ["842.0", "680.0"],
-    "python_code": "rev_24, rev_25 = 680.0, 842.0\ngrowth = ((rev_25 - rev_24) / rev_24) * 100\nprint(f'{growth:.2f}%')",
-    "expected_numeric": "23.82%"
-  },
-  {
-    "id": "q6_quant_gpu_growth",
-    "category": "quantitative",
-    "query": "Compute the percentage growth of Cloud Compute & GPU revenue from FY2024 to FY2025.",
-    "expected_evidence": ["Cloud Compute & GPU", "448.0"],
-    "python_code": "gpu_24, gpu_25 = 310.0, 448.0\ngrowth = ((gpu_25 - gpu_24) / gpu_24) * 100\nprint(f'{growth:.2f}%')",
-    "expected_numeric": "44.52%"
-  },
-  {
-    "id": "q7_quant_net_cash",
-    "category": "quantitative",
-    "query": "Calculate net cash (cash minus long-term debt) at FY2025 year-end.",
-    "expected_evidence": ["215.4 million", "140.0 million"],
-    "python_code": "cash, debt = 215.4, 140.0\nprint(f'${cash - debt:.1f}M')",
-    "expected_numeric": "$75.4M"
-  },
-  {
-    "id": "q8_quant_opex_ratio",
-    "category": "quantitative",
-    "query": "Calculate FY2025 operating expenses as a percentage of FY2025 total revenue.",
-    "expected_evidence": ["495.0 million", "842.0 million"],
-    "python_code": "opex, rev = 495.0, 842.0\nprint(f'{(opex / rev) * 100:.2f}%')",
-    "expected_numeric": "58.79%"
-  },
-  {
-    "id": "q9_multihop_bank",
-    "category": "multihop_graph",
-    "query": "Which bank holds the revolving credit facility with a subsidiary of Apex Cloud Systems?",
-    "expected_evidence": ["Meridian Commercial Bank"],
-    "graph_seed": "Apex Cloud Systems Inc.",
-    "expected_answer": "Meridian Commercial Bank (via Helios Compute LLC)"
-  },
-  {
-    "id": "q10_multihop_campus",
-    "category": "multihop_graph",
-    "query": "Which data center campus is operated by the subsidiary of Apex Cloud Systems?",
-    "expected_evidence": ["Ashburn AI Data Center"],
-    "graph_seed": "Apex Cloud Systems Inc.",
-    "expected_answer": "Ashburn AI Data Center campus (operated by Helios Compute LLC)"
-  },
-  {
-    "id": "q11_multihop_zurich",
-    "category": "multihop_graph",
-    "query": "Where are R&D operations located for the company acquired by Apex Cloud Systems in March 2025?",
-    "expected_evidence": ["Zurich, Switzerland"],
-    "graph_seed": "Apex Cloud Systems Inc.",
-    "expected_answer": "Zurich, Switzerland (VectorMesh Analytics Ltd.)"
-  },
-  {
-    "id": "q12_negative_control",
-    "category": "negative_control",
-    "query": "What was the dividend per share paid to shareholders in FY2025?",
-    "expected_evidence": [],
-    "expected_answer": "Not reported in the document"
-  }
+  {"id": "q01_hq", "category": "factual", "query": "Where is Apex Cloud Systems Inc. headquartered?", "expected_evidence": ["Austin, Texas"]},
+  {"id": "q02_total_rev", "category": "factual", "query": "What was Apex Cloud consolidated FY2025 revenue compared to FY2024?", "expected_evidence": ["842.0 million", "680.0 million"]},
+  {"id": "q03_cash", "category": "factual", "query": "How much cash and short-term marketable securities did Apex Cloud hold at December 31, 2025?", "expected_evidence": ["215.4 million"]},
+  {"id": "q04_debt", "category": "factual", "query": "What was total long-term debt for Apex Cloud at year-end?", "expected_evidence": ["140.0 million"]},
+  {"id": "q05_rnd", "category": "factual", "query": "What was consolidated R&D spending in FY2025?", "expected_evidence": ["118.0 million"]},
+  {"id": "q06_headcount", "category": "factual", "query": "How many full-time employees did Apex Cloud have at FY2025 year-end versus FY2024?", "expected_evidence": ["2,450", "2,100"]},
+  {"id": "q07_capex", "category": "factual", "query": "What were capital expenditures in FY2025 and FY2024?", "expected_evidence": ["96.0 million", "72.0 million"]},
+  {"id": "q08_latency", "category": "factual", "query": "What infrastructure change reduced P99 query latency from 142 ms to 38 ms?", "expected_evidence": ["NVMe-backed storage", "38 ms"]},
+  {"id": "q09_compliance", "category": "factual", "query": "Which security compliance audits did Apex Cloud complete with zero critical findings?", "expected_evidence": ["SOC 2 Type II", "ISO 27001"]},
+
+  {"id": "q10_tab_gpu", "category": "tabular", "query": "What were FY2024 and FY2025 revenues for Cloud Compute & GPU?", "expected_evidence": ["Cloud Compute & GPU", "310.0", "448.0"]},
+  {"id": "q11_tab_mdp", "category": "tabular", "query": "What was the FY2025 operating margin for Managed Data Platform?", "expected_evidence": ["Managed Data Platform", "34.0%"]},
+  {"id": "q12_tab_prof", "category": "tabular", "query": "How much revenue did Professional Services generate in FY2024 and FY2025?", "expected_evidence": ["Professional Services", "150.0", "130.0"]},
+  {"id": "q13_tab_top_margin", "category": "tabular", "query": "Which segment had the highest FY2025 operating margin in the segment table?", "expected_evidence": ["Managed Data Platform", "34.0%"]},
+  {"id": "q14_tab_low_margin", "category": "tabular", "query": "Which business segment had an 11.2% operating margin in FY2025?", "expected_evidence": ["Professional Services", "11.2%"]},
+
+  {"id": "q15_quant_total_growth", "category": "quantitative", "query": "Calculate the percentage increase in total revenue from FY2024 to FY2025.", "expected_evidence": ["842.0", "680.0"], "python_code": "print(f'{((842.0 - 680.0) / 680.0) * 100:.2f}%')", "expected_numeric": "23.82%"},
+  {"id": "q16_quant_gpu_growth", "category": "quantitative", "query": "Compute percentage growth in Cloud Compute & GPU revenue from FY2024 to FY2025.", "expected_evidence": ["310.0", "448.0"], "python_code": "print(f'{((448.0 - 310.0) / 310.0) * 100:.2f}%')", "expected_numeric": "44.52%"},
+  {"id": "q17_quant_mdp_growth", "category": "quantitative", "query": "Compute percentage growth in Managed Data Platform revenue from FY2024 to FY2025.", "expected_evidence": ["220.0", "264.0"], "python_code": "print(f'{((264.0 - 220.0) / 220.0) * 100:.2f}%')", "expected_numeric": "20.00%"},
+  {"id": "q18_quant_net_cash", "category": "quantitative", "query": "Calculate net cash (cash minus long-term debt) at FY2025 year-end.", "expected_evidence": ["215.4", "140.0"], "python_code": "print(f'${215.4 - 140.0:.1f}M')", "expected_numeric": "$75.4M"},
+  {"id": "q19_quant_opex_ratio", "category": "quantitative", "query": "Calculate FY2025 operating expenses as a percentage of FY2025 total revenue.", "expected_evidence": ["495.0", "842.0"], "python_code": "print(f'{(495.0 / 842.0) * 100:.2f}%')", "expected_numeric": "58.79%"},
+  {"id": "q20_quant_rnd_share", "category": "quantitative", "query": "Compute R&D spending as a percentage of FY2025 consolidated revenue.", "expected_evidence": ["118.0", "842.0"], "python_code": "print(f'{(118.0 / 842.0) * 100:.2f}%')", "expected_numeric": "14.01%"},
+  {"id": "q21_quant_headcount_pct", "category": "quantitative", "query": "Calculate the percentage increase in full-time headcount from FY2024 to FY2025.", "expected_evidence": ["2,450", "2,100"], "python_code": "print(f'{((2450 - 2100) / 2100) * 100:.2f}%')", "expected_numeric": "16.67%"},
+
+  {"id": "q22_multihop_bank", "category": "multihop_graph", "query": "Which bank holds the revolving credit facility with a subsidiary of Apex Cloud Systems?", "expected_evidence": ["Meridian Commercial Bank"]},
+  {"id": "q23_multihop_campus", "category": "multihop_graph", "query": "Which data center campus is operated by the subsidiary of Apex Cloud Systems?", "expected_evidence": ["Ashburn AI Data Center"]},
+  {"id": "q24_multihop_zurich", "category": "multihop_graph", "query": "Where are R&D operations located for the company acquired by Apex Cloud Systems in March 2025?", "expected_evidence": ["Zurich, Switzerland"]},
+  {"id": "q25_multihop_substation", "category": "multihop_graph", "query": "Which substation is operated by Apex Cloud Systems renewable power partner?", "expected_evidence": ["Columbia Hydroelectric Substation"]},
+  {"id": "q26_multihop_covenant", "category": "multihop_graph", "query": "What is the maturity year of the credit facility held by Apex Cloud Systems subsidiary Helios Compute?", "expected_evidence": ["2029", "Meridian Commercial Bank"]},
+  {"id": "q27_multihop_capacity", "category": "multihop_graph", "query": "How many MW of zero-carbon capacity does Borealis Grid Corp supply under its PPA?", "expected_evidence": ["180 MW"]},
+
+  {"id": "q28_neg_dividend", "category": "negative_control", "query": "What was the quarterly dividend per share paid to common stockholders in FY2025?", "expected_evidence": [], "neg_keyword": "dividend"},
+  {"id": "q29_neg_ceo", "category": "negative_control", "query": "Who was appointed Chief Executive Officer of Apex Cloud Systems in 2024?", "expected_evidence": [], "neg_keyword": "chief executive"},
+  {"id": "q30_neg_patents", "category": "negative_control", "query": "How many active U.S. patents did Apex Cloud Systems file in Japan?", "expected_evidence": [], "neg_keyword": "patent"}
 ]
