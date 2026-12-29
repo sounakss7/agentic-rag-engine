@@ -1,485 +1,222 @@
 <div align="center">
 
-# ⚡ NexusRAG: Enterprise Autonomous Deep-Research & Graph-RAG Engine
+# NexusRAG: Multi-Agent GraphRAG & Hybrid Retrieval Engine
 
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.111.0-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
+[![CI](https://github.com/sounakss7/agentic-rag-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/sounakss7/agentic-rag-engine/actions/workflows/ci.yml)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.111%2B-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![LangGraph](https://img.shields.io/badge/Orchestration-LangGraph-orange.svg)](https://github.com/langchain-ai/langgraph)
-[![Qdrant Vector DB](https://img.shields.io/badge/VectorDB-Qdrant-red.svg)](https://qdrant.tech/)
-[![Google Gemini](https://img.shields.io/badge/LLM-Gemini_2.5_Flash-purple.svg)](https://aistudio.google.com/)
-[![GraphRAG](https://img.shields.io/badge/GraphRAG-NetworkX_Knowledge_Graph-blue.svg)](https://networkx.org/)
-[![FlashRank Reranker](https://img.shields.io/badge/Reranker-FlashRank-brightgreen.svg)](https://github.com/PrithivirajDamodaran/FlashRank)
-[![Docker](https://img.shields.io/badge/Docker-Ready-2496ED.svg?logo=docker&logoColor=white)](docker-compose.yml)
+[![Qdrant](https://img.shields.io/badge/VectorDB-Qdrant-red.svg)](https://qdrant.tech/)
+[![NetworkX](https://img.shields.io/badge/GraphRAG-NetworkX-blue.svg)](https://networkx.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-An enterprise-grade, multi-agent autonomous research engine combining **Layout-Aware Ingestion**, **Parent-Child Hierarchical Chunking**, **Dual GraphRAG + Hybrid Vector Retrieval**, **Autonomous Query Decomposition**, and a **Deterministic Python Code Interpreter Sandbox** for hallucination-free tabular reasoning.
+A decoupled FastAPI + LangGraph retrieval and research engine combining **Layout-Aware Ingestion**, **Parent-Child Hierarchical Chunking**, **3-Way Hybrid Retrieval (Qdrant + Lucene-Smoothed BM25 + 2-Hop GraphRAG)**, **FlashRank Cross-Encoder Reranking**, an **AST-Validated Isolated Python Sandbox**, and **Citation Index Verification**.
 
-🌐 **FastAPI OpenAPI Documentation**: `http://localhost:8000/docs`  
-🖥️ **Interactive Control Center**: `http://localhost:8501`  
-📂 **GitHub Repository**: [https://github.com/sounakss7/agentic-rag-engine](https://github.com/sounakss7/agentic-rag-engine)
+**FastAPI OpenAPI Docs**: `http://localhost:8000/docs` | **Streamlit Control Center**: `http://localhost:8501`
 
 </div>
 
 ---
 
-## 📌 Table of Contents
+## Overview
 
-- [💡 Executive Overview](#-executive-overview)
-- [❓ Why NexusRAG vs. Traditional RAG](#-why-nexusrag-vs-traditional-rag)
-- [🏗️ Architectural Blueprint](#-architectural-blueprint)
-  - [Multi-Agent Orchestration Flow](#multi-agent-orchestration-flow)
-  - [Layout-Aware Ingestion & Parent-Child Chunker](#layout-aware-ingestion--parent-child-chunker)
-  - [3-Way Hybrid Retrieval & GraphRAG Fusion](#3-way-hybrid-retrieval--graphrag-fusion)
-- [🔬 Core Subsystems & Technical Innovations](#-core-subsystems--technical-innovations)
-  - [1. Master Planner & Autonomous Query Decomposition](#1-master-planner--autonomous-query-decomposition)
-  - [2. Dual Knowledge Graph (GraphRAG) Store](#2-dual-knowledge-graph-graphrag-store)
-  - [3. Deterministic Python Code Sandbox](#3-deterministic-python-code-sandbox)
-  - [4. Parent-Child Hierarchical Chunker](#4-parent-child-hierarchical-chunker)
-  - [5. Self-Reflection & Citation Verification Critic](#5-self-reflection--citation-verification-critic)
-  - [6. High-Performance Asynchronous FastAPI Gateway](#6-high-performance-asynchronous-fastapi-gateway)
-- [📐 Mathematical Foundations](#-mathematical-foundations)
-  - [3-Way Reciprocal Rank Fusion (RRF)](#3-way-reciprocal-rank-fusion-rrf)
-  - [Lucene-Smoothed Non-Negative BM25 IDF](#lucene-smoothed-non-negative-bm25-idf)
-  - [Cosine Vector Similarity](#cosine-vector-similarity)
-  - [RAGAS Harmonic Quality Score ($F_1$)](#ragas-harmonic-quality-score-f_1)
-- [🌐 REST API & Real-Time SSE Streaming Specification](#-rest-api--real-time-sse-streaming-specification)
-- [📁 Repository Structure](#-repository-structure)
-- [⚙️ Configuration & Secret Management](#-configuration--secret-management)
-- [🚀 Quickstart & Installation](#-quickstart--installation)
-  - [1. Local Setup](#1-local-setup)
-  - [2. Running the FastAPI Gateway](#2-running-the-fastapi-gateway)
-  - [3. Running the Enterprise Dashboard](#3-running-the-enterprise-dashboard)
-- [🐳 Docker & Compose Deployment](#-docker--compose-deployment)
-- [🧪 Automated Test & Verification Suite](#-automated-test--verification-suite)
-- [🛡️ Fault Tolerance & Model Cascade](#-fault-tolerance--model-cascade)
-- [📄 License & Acknowledgments](#-license--acknowledgments)
+Standard vector-only RAG pipelines fail on three common document-intelligence patterns:
+1. **Fragmented tables**: Fixed character chunking splits Markdown/PDF tables across chunk boundaries.
+2. **Cross-document multi-hop entities**: Semantic similarity on a parent entity often ranks first-hop mentions higher than subsidiary or counterparty facts stored in another document.
+3. **LLM arithmetic errors**: Delegating growth rates, ratios, and differences to autoregressive token prediction introduces calculation mistakes.
+
+**NexusRAG** addresses these failure modes with a decoupled architecture:
+- **HTTP-decoupled UI & API**: [app.py](app.py) communicates exclusively with [backend/app/main.py](backend/app/main.py) over REST and Server-Sent Events (SSE).
+- **Parent-child hierarchical indexing**: Indexes ~250-character child chunks for precise matching and resolves ~1,200-character parent sections (preserving intact Markdown tables) for synthesis.
+- **3-way hybrid retrieval + 2-hop GraphRAG**: Fuses Qdrant dense vectors, Lucene-smoothed BM25, and 1-hop/2-hop `networkx.MultiDiGraph` entity traversal via Reciprocal Rank Fusion ($k=60$), followed by FlashRank cross-encoder reranking.
+- **Isolated calculation sandbox**: Validates LLM-generated pandas/numpy scripts via Python AST inspection before executing them in an isolated subprocess (`python -I`) with stripped builtins and a 5-second timeout.
+- **Programmatic + LLM citation verification**: Validates that bracket citations `[1]`, `[2]` exist and fall within retrieved source bounds before running LLM grounding checks.
 
 ---
 
-## 💡 Executive Overview
-
-Standard Retrieval-Augmented Generation (RAG) implementations follow a naive, linear pattern:
-$$\text{Query} \longrightarrow \text{Embeddings} \longrightarrow \text{Top-}K \text{ Vector Search} \longrightarrow \text{Prompt Concatenation} \longrightarrow \text{LLM Generation}$$
-
-In production, naive RAG breaks down across five critical enterprise failure modes:
-1. **The "Broken Table" Problem**: Traditional character splitters shred tables across chunk boundaries, causing LLMs to hallucinate financial or statistical data.
-2. **Missing Relational Context**: Vector similarity finds words with similar semantic embeddings, but is completely blind to multi-hop relationships (e.g., *"Which subsidiary of Company A holds debt covenants with Bank B?"*).
-3. **Mathematical Hallucinations**: Prompting an LLM to calculate growth rates, ratios, or differences from text leads to arithmetic errors in up to 40% of responses.
-4. **Fragile Linear Pipelines**: A hardcoded DAG cannot decompose comparative questions (e.g., *"Compare Microsoft Azure Q3 growth with AWS Q3 growth"*).
-5. **Rate-Limit Vulnerability**: Making multiple separate unbatched calls exhausts free/tiered API quotas with unhandled HTTP 429 exceptions.
-
-**NexusRAG** is engineered from the ground up to solve these systemic problems using a modular, decoupled architecture built on **FastAPI**, **LangGraph**, **Qdrant**, and **NetworkX**.
-
----
-
-## ❓ Why NexusRAG vs. Traditional RAG
-
-| Enterprise Challenge | Traditional RAG / Toy CRAG | NexusRAG Architecture |
-| :--- | :--- | :--- |
-| **System Architecture** | Single-file Streamlit script | Decoupled **FastAPI Gateway + Async Worker + Enterprise UI** |
-| **Document Ingestion** | Naive character splitting (`RecursiveCharacter(800)`) | **Layout-Aware Parser + Parent-Child Hierarchical Chunker + Table Markdown Extractor** |
-| **Knowledge Retrieval** | Dense vector search only | **3-Way Hybrid: Qdrant Dense + Lucene BM25 + GraphRAG Subgraph Traversal** |
-| **Relational Queries** | Blind to cross-document entity networks | **Knowledge Graph (`networkx`) entity-relation-entity triple store** |
-| **Quantitative Reasoning** | LLM mental math (frequent hallucinations) | **Deterministic Python Sandbox Tool** using Pandas & NumPy |
-| **Agent Reasoning** | Static 5-node linear pipeline | **Autonomous Master Planner** with sub-query decomposition & multi-agent routing |
-| **Fact Verification** | None; trust the LLM | **Citation & Hallucination Critic** with self-reflection loop |
-| **Streaming Output** | Synchronous wait or Streamlit render | **Real-Time Server-Sent Events (SSE)** streaming thought traces & tokens |
-
----
-
-## 🏗️ Architectural Blueprint
-
-### Multi-Agent Orchestration Flow
+## Architecture
 
 ```mermaid
 flowchart TD
-    User([User Request / Client API]) --> Gateway[FastAPI Async Gateway]
-    
-    subgraph MultiAgentEngine [NexusRAG Multi-Agent Orchestration Network]
-        Gateway --> Planner[1. Master Planner Agent\nIntent Analysis, Query Decomposition & HyDE Expansion]
-        Planner --> Dispatcher{Dynamic Task Dispatcher}
-        
-        subgraph ParallelSpecialists [Specialist Execution Agents]
-            VecGraphAgent[Vector & Graph Specialist\nDense Qdrant + Lucene BM25 + GraphRAG]
-            WebAgent[Deep Web Researcher\nTavily Live Grounding Fallback]
-            CodeAgent[Python Sandbox Interpreter\nDeterministic Tabular & Statistical Math]
-        end
-        
-        Dispatcher --> VecGraphAgent
-        Dispatcher --> WebAgent
-        Dispatcher --> CodeAgent
-        
-        VecGraphAgent --> Fusion[2. Reciprocal Rank Fusion & FlashRank Reranker]
-        WebAgent --> Fusion
-        
-        Fusion --> Grader[3. Context Grader Judge\nBatched Pydantic Evaluation]
-        Grader -->|Passed| Synthesizer[4. Context Fusion & Synthesizer]
-        Grader -->|Rejected / Empty| WebAgent
-        
-        CodeAgent --> Synthesizer
-        
-        Synthesizer --> Critic[5. Citation & Hallucination Critic]
-        Critic -->|Failed & Retries < 2| Synthesizer
-        Critic -->|Verified & Grounded| ResponseFormatter[6. Final Formatter & Citation Grounding]
+    UI[Streamlit UI\napp.py via HTTP/SSE] --> Gateway[FastAPI Gateway\nbackend/app/main.py]
+
+    subgraph Orchestrator [LangGraph Multi-Agent Workflow]
+        Gateway --> Planner[1. Master Planner\nQuery Decomposition & HyDE]
+        Planner --> Dispatch[2. Parallel Specialist Dispatch]
+        Dispatch --> Vector[Qdrant Dense + Lucene BM25\n+ FlashRank Reranker]
+        Dispatch --> Graph[2-Hop GraphRAG\nNetworkX MultiDiGraph]
+        Dispatch --> Web[Tavily Web Search]
+        Vector --> Grader[3. Batched Context Grader]
+        Graph --> Grader
+        Web --> Grader
+        Grader -->|No Relevant Context| WebFallback[4. Corrective Web Fallback]
+        Grader -->|Quantitative Query| Sandbox[5. AST + Subprocess Python Sandbox]
+        WebFallback -->|Quantitative Query| Sandbox
+        Grader -->|Standard Query| Synth[6. Grounded Answer Synthesizer]
+        WebFallback --> Synth
+        Sandbox --> Synth
+        Synth --> Critic[7. Citation Index & Grounding Critic]
+        Critic -->|Retry < 2| Synth
     end
-    
-    ResponseFormatter --> SSE([Real-Time SSE Stream / REST Response])
 
-    style Planner fill:#0f172a,stroke:#38bdf8,stroke-width:2px,color:#fff
-    style VecGraphAgent fill:#0f172a,stroke:#818cf8,stroke-width:2px,color:#fff
-    style CodeAgent fill:#0f172a,stroke:#a855f7,stroke-width:2px,color:#fff
-    style Synthesizer fill:#0f172a,stroke:#10b981,stroke-width:2px,color:#fff
-    style Critic fill:#0f172a,stroke:#f59e0b,stroke-width:2px,color:#fff
+    Critic --> SSE[SSE Stream / JSON Response]
 ```
 
 ---
 
-### Layout-Aware Ingestion & Parent-Child Chunker
+## Reproducible Benchmarks & Ablation Study
 
-```mermaid
-flowchart LR
-    Doc[Input Document\nPDF / Images / Tables / CSV] --> Parser[Layout-Aware Parser]
-    
-    Parser --> ExtractTable[Table Extractor\nMarkdown Table Matrix]
-    Parser --> OCR[Vision OCR Fallback\nGemini Multimodal Vision]
-    
-    ExtractTable --> Chunker[Hierarchical Chunker]
-    OCR --> Chunker
-    
-    Chunker -->|Large Coherent Context Blocks ~1200 chars| ParentMap[(Parent Section Store)]
-    Chunker -->|Compact Atomic Passages ~250 chars| ChildChunks[Child Chunks]
-    
-    ChildChunks --> VectorIndex[(Qdrant Vector DB)]
-    ChildChunks --> BM25Index[(Sparse BM25 Index)]
-    ParentMap --> GraphBuilder[Entity & Relation Extractor]
-    GraphBuilder --> GraphStore[(Knowledge Graph MultiDiGraph)]
+Evaluation corpus: [evals/sample_corp_filing.md](evals/sample_corp_filing.md) + [evals/sample_subsidiary_notes.md](evals/sample_subsidiary_notes.md) (12 curated questions in [evals/benchmark_qa.json](evals/benchmark_qa.json) covering factual lookup, tabular reasoning, 4 quantitative calculations, 3 cross-document multi-hop queries, and 1 out-of-corpus negative control).
 
-    style Doc fill:#1e293b,stroke:#94a3b8,stroke-width:1px,color:#fff
-    style Chunker fill:#1e293b,stroke:#38bdf8,stroke-width:2px,color:#fff
-    style GraphStore fill:#1e293b,stroke:#a855f7,stroke-width:2px,color:#fff
-    style VectorIndex fill:#1e293b,stroke:#10b981,stroke-width:2px,color:#fff
+Run locally (offline retrieval + sandbox mode, no external API keys required):
+```bash
+python evals/run_benchmark.py
+```
+
+Measured results from [evals/benchmark_results.json](evals/benchmark_results.json) (offline mode: local BM25 + FlashRank `ms-marco-TinyBERT-L-2-v2` + 2-hop NetworkX GraphRAG + isolated Python sandbox):
+
+| Configuration | Context Recall@4 | MRR | Multi-Hop Recall | Quant Sandbox Accuracy | Retrieval P50 | Retrieval P95 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `naive_bm25_flat` (250-char flat chunks, BM25 only) | 0.818 | 0.727 | 1.000 | 0.000 | 0.15 ms | 0.31 ms |
+| `hybrid_parent_rerank` (Parent-Child + BM25 + FlashRank) | 0.818 | 0.818 | 0.333 | 0.000 | 6.46 ms | 19.58 ms |
+| `nexusrag_full_graph` (Parent-Child + BM25 + FlashRank + 2-Hop GraphRAG + Sandbox) | **0.909** | **0.831** | **0.667** | **1.000** | 8.72 ms | 71.27 ms |
+
+- **Isolated Python Sandbox P50 execution time** (cold `python -I` subprocess + `pandas`/`numpy` import): **1,380.34 ms** (`4/4` exact quantitative accuracy).
+- **Negative control abstention**: `true` (the out-of-corpus dividend query returned zero false-positive evidence matches).
+- **Engineering takeaway**: Pure cross-encoder reranking (`hybrid_parent_rerank`) improved MRR over flat BM25 (`0.727 -> 0.818`) but dropped multi-hop recall (`1.000 -> 0.333`) because first-hop parent-company chunks outranked second-hop subsidiary chunks. Adding 2-hop GraphRAG traversal recovered cross-document entity links and raised overall Context Recall@4 to `0.909`.
+
+To run with live Gemini embeddings and Qdrant Cloud configured in `.env`:
+```bash
+python evals/run_benchmark.py --live
 ```
 
 ---
 
-### 3-Way Hybrid Retrieval & GraphRAG Fusion
+## Code Execution Sandbox Security Model
 
-```mermaid
-flowchart TD
-    Q[User Sub-Query] --> H1[Dense Vector Branch\nQdrant gemini-embedding-001 768d]
-    Q --> H2[Sparse Lexical Branch\nBM25 with Lucene Smoothing]
-    Q --> H3[Knowledge Graph Branch\n1-Hop & 2-Hop Subgraph Traversal]
-    
-    H1 -->|Top 10 Semantic Hits| RRF[3-Way Reciprocal Rank Fusion\nk = 60]
-    H2 -->|Top 10 Keyword Hits| RRF
-    H3 -->|Top 8 Relational Facts| RRF
-    
-    RRF --> Candidates[Top 15 Fused Passages]
-    Candidates --> Reranker[FlashRank Cross-Encoder\nms-marco-TinyBERT-L-2-v2]
-    Reranker --> ResolveParent[Parent Section Context Resolver]
-    ResolveParent --> TopContext[Top 4 Enriched Context Blocks]
-
-    style Q fill:#1e293b,stroke:#38bdf8,stroke-width:2px,color:#fff
-    style RRF fill:#1e293b,stroke:#f59e0b,stroke-width:2px,color:#fff
-    style Reranker fill:#1e293b,stroke:#ec4899,stroke-width:2px,color:#fff
-    style TopContext fill:#1e293b,stroke:#10b981,stroke-width:2px,color:#fff
-```
+LLM-generated calculation scripts in [code_executor.py](backend/app/services/agents/code_executor.py) are never executed via unrestricted in-process `exec()`. Before execution:
+1. **Static AST Validation** (`CodeExecutionSandbox.validate_code`): Rejects any import outside `pandas`, `numpy`, `math`, `statistics`, `datetime`, `decimal`, `collections`, `itertools`, and `re`; blocks `open`, `eval`, `exec`, `compile`, `__import__`, `getattr`/`setattr`/`delattr`, frame inspection attributes, and dunder access (`__class__`, `__subclasses__`, etc.).
+2. **Process & Environment Isolation**: Runs in a fresh `python -I` child process inside an empty temporary directory with API keys stripped from environment variables, a restricted `__builtins__` dictionary, and a hard timeout (`SANDBOX_TIMEOUT_SECONDS = 5`).
 
 ---
 
-## 🔬 Core Subsystems & Technical Innovations
-
-### 1. Master Planner & Autonomous Query Decomposition
-Complex questions often require multiple steps to answer. The Master Planner (`backend/app/services/agents/planner.py`):
-- Analyzes incoming queries and past conversation turns.
-- Decomposes comparative or multi-hop questions into independent sub-queries.
-- Detects quantitative/financial intent (`is_quantitative=True`), triggering the Python code execution tool.
-- Generates **Hypothetical Document Embeddings (HyDE)** to expand the query into rich technical prose.
-
-### 2. Dual Knowledge Graph (GraphRAG) Store
-Vector search can struggle with complex relational queries. The GraphRAG Engine (`backend/app/services/retrieval/graph_store.py`):
-- Automatically extracts entity-relation-entity triples (`(Subject, Predicate, Object)`) from parent sections.
-- Stores entities and directed edges in an in-memory `networkx.MultiDiGraph`.
-- Given a query, identifies seed entities and traverses 1-hop and 2-hop neighborhoods.
-- Exports graph visualization data for interactive frontend rendering.
-
-### 3. Deterministic Python Code Sandbox
-To eliminate LLM arithmetic hallucinations, the Code Sandbox (`backend/app/services/agents/code_executor.py`):
-- Receives extracted tables and numerical contexts from retrieved chunks.
-- Writes clean Python code using `pandas`, `numpy`, and `math`.
-- Executes code in a controlled in-process sandbox, capturing stdout and data structures.
-- Injects verified mathematical outputs directly into the final synthesizer.
-
-### 4. Parent-Child Hierarchical Chunker
-Standard RAG loses document context by chopping text into isolated fragments. The Hierarchical Chunker (`backend/app/services/ingestion/chunker.py`):
-- Indexes compact **Child Chunks** (~250 chars) for ultra-precise vector and lexical search.
-- Links each child chunk to its **Parent Section** (~1200 chars).
-- When a child matches in search, the engine resolves the parent section, giving the LLM full paragraphs and complete tables.
-
-### 5. Self-Reflection & Citation Verification Critic
-The Critic Agent (`backend/app/services/agents/critic.py`):
-- Evaluates the draft response against retrieved sources.
-- Checks that every factual claim is grounded in source passages.
-- Validates the presence and format of numerical citations (`[1]`, `[2]`).
-- Routes responses back for refinement if ungrounded claims or missing citations are found.
-
-### 6. High-Performance Asynchronous FastAPI Gateway
-The backend (`backend/app/main.py`):
-- Built on **FastAPI** with asynchronous concurrency.
-- Exposes REST endpoints and **Server-Sent Events (SSE)** for real-time streaming of multi-agent thought steps, sandbox logs, and tokens.
-- Automatic interactive documentation at `/docs` (Swagger UI) and `/redoc`.
-
----
-
-## 📐 Mathematical Foundations
-
-### 3-Way Reciprocal Rank Fusion (RRF)
-
-Fuses rankings from dense vector search, sparse BM25, and knowledge graph traversals:
-
-$$RRF\_Score(d \in D) = \sum_{m \in \{\text{dense, sparse, graph}\}} \frac{1}{k + r_m(d)}$$
-
-Where:
-- $r_m(d)$ is the 1-based ordinal rank of passage $d$ in retrieval system $m$.
-- $k = 60$ is the smoothing constant preventing high-rank dominance.
-
-### Lucene-Smoothed Non-Negative BM25 IDF
-
-Standard Robertson BM25 computes IDF as:
-$$\text{IDF}(q) = \ln\left(\frac{N - n(q) + 0.5}{n(q) + 0.5}\right)$$
-On small collections where $N = 2$ and $n(q) = 1$, $\text{IDF} = \ln(1.0) = 0.0$, zeroing out valid keyword hits. NexusRAG applies Lucene-style smoothing:
-$$\text{IDF}_{\text{smoothed}}(w) = \max(\text{IDF}(w), 0.25)$$
-
-### Cosine Vector Similarity
-
-$$\text{CosineSimilarity}(\mathbf{q}, \mathbf{d}) = \frac{\mathbf{q} \cdot \mathbf{d}}{\|\mathbf{q}\|_2 \|\mathbf{d}\|_2} = \frac{\sum_{i=1}^{768} q_i d_i}{\sqrt{\sum_{i=1}^{768} q_i^2} \sqrt{\sum_{i=1}^{768} d_i^2}}$$
-
-### RAGAS Harmonic Quality Score ($F_1$)
-
-$$\text{RAGAS\_Score} = \frac{2 \cdot \text{Faithfulness} \cdot \text{Precision}}{\max(0.001, \text{Faithfulness} + \text{Precision})}$$
-
----
-
-## 🌐 REST API & Real-Time SSE Streaming Specification
-
-### API Endpoints Overview
+## REST API & SSE Endpoints
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `GET` | `/` | Root endpoint with service status and documentation link |
-| `GET` | `/api/v1/health` | System health, API key status, and degraded components registry |
-| `POST` | `/api/v1/upload` | Upload and index document with layout parsing and parent-child chunking |
-| `GET` | `/api/v1/documents` | List indexed child chunks and parent sections statistics |
-| `DELETE` | `/api/v1/documents` | Wipe all indexed vector points and knowledge graph relations |
-| `GET` | `/api/v1/visualize` | Export knowledge graph nodes and edges for Cytoscape / D3 rendering |
-| `POST` | `/api/v1/chat` | Synchronous multi-agent deep research query |
-| `POST` | `/api/v1/chat/stream` | **Server-Sent Events (SSE)** real-time stream of agent traces & answer |
+| `GET` | `/` | Service metadata and OpenAPI doc links |
+| `GET` | `/api/v1/health` | API key status and degraded fallback registry |
+| `POST` | `/api/v1/upload` | Parse, chunk, upsert to Qdrant/BM25, and extract GraphRAG triples incrementally |
+| `GET` | `/api/v1/documents` | Indexed child chunks, parent sections, and graph node/edge counts |
+| `GET` | `/api/v1/documents/inspect` | Inspect sample child chunks and linked parent context sections |
+| `DELETE` | `/api/v1/documents` | Clear child chunks, parent sections, BM25, Qdrant collection, graph, and disk state |
+| `GET` | `/api/v1/visualize` | Export NetworkX nodes and edges for graph visualization |
+| `POST` | `/api/v1/chat` | Synchronous multi-agent research query |
+| `POST` | `/api/v1/chat/stream` | Live Server-Sent Events (SSE) stream of node status traces, tokens, sandbox output, and citations |
+| `POST` | `/api/v1/evaluate` | Compute Faithfulness, Context Precision, and RAGAS $F_1$ score |
 
-### Real-Time SSE Streaming Example
-
+### Example SSE Stream Request
 ```bash
 curl -N -X POST "http://localhost:8000/api/v1/chat/stream" \
      -H "Content-Type: application/json" \
-     -d '{"query": "What is the revenue growth rate reported in the document?"}'
-```
-
-Streaming Event Output:
-```json
-data: {"event": "start", "message": "Initializing NexusRAG Orchestration Engine..."}
-data: {"event": "trace", "step": "[Node 1: Master Planner] Analyzing intent, decomposing query & expanding HyDE..."}
-data: {"event": "trace", "step": "[Node 2: Vector & Graph Specialist] Querying Qdrant Dense, BM25 & Knowledge Graph..."}
-data: {"event": "code_execution", "code": "...", "output": "Revenue growth: 18.5%"}
-data: {"event": "answer", "answer": "...", "confidence_score": 0.92, "citations": [...]}
-data: {"event": "done"}
+     -d '{"query": "Calculate revenue growth from FY2024 to FY2025.", "chat_history": []}'
 ```
 
 ---
 
-## 📁 Repository Structure
+## Repository Structure
 
-```
+```text
 agentic-rag-engine/
-├── backend/
-│   └── app/
-│       ├── api/
-│       │   └── v1/
-│       │       ├── endpoints/
-│       │       │   ├── chat.py           # Synchronous & SSE streaming endpoints
-│       │       │   ├── documents.py      # Document ingestion & management
-│       │       │   ├── graph.py          # Knowledge Graph visualization API
-│       │       │   └── health.py         # System health & telemetry
-│       │       └── router.py             # API v1 router
-│       ├── core/
-│       │   ├── config.py                 # Pydantic Settings & secret resolution
-│       │   └── logging.py                # Structured enterprise logging
-│       ├── services/
-│       │   ├── ingestion/
-│       │   │   ├── parser.py             # Layout-aware parser & Vision OCR
-│       │   │   └── chunker.py            # Parent-Child Hierarchical Chunker
-│       │   ├── retrieval/
-│       │   │   ├── vector_store.py       # Qdrant client (Cloud & in-memory)
-│       │   │   ├── graph_store.py        # NetworkX Knowledge Graph engine
-│       │   │   ├── hybrid.py             # 3-Way RRF fusion service
-│       │   │   └── reranker.py           # FlashRank cross-encoder reranker
-│       │   ├── agents/
-│       │   │   ├── state.py              # NexusAgentState TypedDict
-│       │   │   ├── planner.py            # Master Planner & query decomposition
-│       │   │   ├── researchers.py        # Vector/Graph & Tavily researchers
-│       │   │   ├── code_executor.py      # Python Sandbox Code Interpreter
-│       │   │   ├── critic.py             # Citation & Hallucination Critic
-│       │   │   ├── synthesizer.py        # Final Context Fusion Synthesizer
-│       │   │   └── orchestrator.py       # Compiled LangGraph workflow
-│       │   └── evaluation/
-│       │       └── evaluator.py          # RAGAS quantitative benchmark suite
-│       └── main.py                       # FastAPI application entrypoint
-├── app.py                                # Streamlit Enterprise Control Center
-├── tests/
-│   └── test_nexus.py                     # Automated verification test suite
-├── .env.example                          # Safe environment configuration template
-├── packages.txt                          # Debian packages (tesseract-ocr, poppler-utils)
-├── requirements.txt                      # Production Python dependencies
-├── Dockerfile                            # Production container build definition
-├── docker-compose.yml                    # Dual FastAPI + Streamlit containerization
-└── README.md                             # Comprehensive technical documentation
+├── .github/workflows/ci.yml              # Ruff lint + offline pytest CI workflow
+├── backend/app/
+│   ├── api/v1/
+│   │   ├── endpoints/
+│   │   │   ├── chat.py                   # /chat and real-time SSE /chat/stream
+│   │   │   ├── documents.py              # /upload, /documents, /documents/inspect, DELETE
+│   │   │   ├── evaluate.py               # /evaluate RAGAS metrics endpoint
+│   │   │   ├── graph.py                  # /visualize graph export endpoint
+│   │   │   └── health.py                 # /health diagnostics endpoint
+│   │   └── router.py
+│   ├── core/
+│   │   ├── config.py                     # Pydantic Settings & degraded component tracking
+│   │   ├── container.py                  # Lazy ServiceContainer + FastAPI lifespan warmup
+│   │   ├── llm.py                        # Shared GenAI client & model cascade helper
+│   │   └── logging.py
+│   ├── services/
+│   │   ├── agents/                       # Planner, Researchers, Sandbox, Synthesizer, Critic, LangGraph
+│   │   ├── evaluation/                   # RAGAS evaluator
+│   │   ├── ingestion/                    # Layout-aware PDF/table/image parser & hierarchical chunker
+│   │   └── retrieval/                    # Qdrant store, 2-hop GraphRAG, 3-way RRF, FlashRank
+│   └── main.py                           # FastAPI entrypoint
+├── evals/
+│   ├── sample_corp_filing.md             # Sample benchmark corpus (Doc 1)
+│   ├── sample_subsidiary_notes.md        # Sample benchmark corpus (Doc 2)
+│   ├── benchmark_qa.json                 # 12-question evaluation set
+│   ├── benchmark_results.json            # Measured ablation output
+│   └── run_benchmark.py                  # Reproducible evaluation script
+├── tests/test_nexus.py                   # Unit & FastAPI integration test suite
+├── app.py                                # HTTP-decoupled Streamlit UI
+├── docker-compose.yml                    # FastAPI + Streamlit containers with healthcheck
+├── Dockerfile
+├── pyproject.toml                        # Pytest & Ruff configuration
+├── requirements.txt
+└── LICENSE
 ```
 
 ---
 
-## ⚙️ Configuration & Secret Management
+## Configuration & Quickstart
 
-All settings are managed via Pydantic in `backend/app/core/config.py`. Values can be set in `.env` or passed via environment variables.
+### Key Configuration (`backend/app/core/config.py`)
 
-| Parameter | Default Value | Description |
-| :--- | :---: | :--- |
-| `PRIMARY_LLM` | `gemini-2.5-flash` | Primary generative LLM for planning, grading, and synthesis |
-| `CASCADE_MODELS` | `["gemini-2.5-flash", "gemini-flash-lite-latest", "gemini-flash-latest"]` | Dynamic fallback models used when primary experiences 429 quota exhaustion |
-| `EMBEDDING_MODEL` | `gemini-embedding-001` | 768-dimensional dense embedding model |
-| `PARENT_CHUNK_SIZE` | `1200` | Target character size for Parent Context blocks |
-| `CHILD_CHUNK_SIZE` | `250` | Target character size for precision Child Chunks |
-| `CHUNK_OVERLAP` | `40` | Sliding window character overlap |
-| `QDRANT_COLLECTION` | `nexus_knowledge_base` | Qdrant vector database collection name |
-| `RRF_K` | `60` | Smoothing constant for Reciprocal Rank Fusion |
-| `FLASHRANK_MODEL` | `ms-marco-TinyBERT-L-2-v2` | Lightweight cross-encoder model for passage reranking |
-| `RELEVANCE_THRESHOLD` | `0.60` | Minimum score required to pass LLM context grading |
+| Setting | Default | Notes |
+| :--- | :--- | :--- |
+| `PRIMARY_LLM` | `gemini-2.5-flash` | Primary Gemini model |
+| `CASCADE_MODELS` | `["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"]` | Fallback models tried on retriable errors (`429`, `404`, `5xx`) |
+| `EMBEDDING_MODEL` | `gemini-embedding-001` | 768-d dense embeddings (explicitly degrades to BM25+Graph when unavailable) |
+| `PARENT_CHUNK_SIZE` / `CHILD_CHUNK_SIZE` | `1200` / `250` | Hierarchical chunk sizing |
+| `SANDBOX_TIMEOUT_SECONDS` | `5` | Hard subprocess timeout for Python calculations |
+| `INDEX_STATE_PATH` | `data/index_state.json` | Local persistence for chunks, parent blocks, and graph state |
 
-### Credentials in `.env`
-```env
-GOOGLE_API_KEY="AIzaSy..."
-GEMINI_API_KEY="AIzaSy..."
-TAVILY_API_KEY="tvly-..."
-QDRANT_URL="https://your-cluster.cloud.qdrant.io:6333"
-QDRANT_API_KEY="your-qdrant-api-key"
-```
-
-> [!IMPORTANT]
-> The `.env` file is strictly ignored by Git via `.gitignore`. Your credentials remain local and will not be pushed to version control.
-
----
-
-## 🚀 Quickstart & Installation
-
-### 1. Local Setup
+### Local Setup
 ```bash
-# Clone the repository
 git clone https://github.com/sounakss7/agentic-rag-engine.git
 cd agentic-rag-engine
 
-# Create and activate virtual environment
 python -m venv .venv
-source .venv/bin/activate       # On Linux / macOS
-.\.venv\Scripts\Activate.ps1    # On Windows PowerShell
+source .venv/bin/activate        # Linux / macOS
+.\.venv\Scripts\Activate.ps1     # Windows PowerShell
 
-# Install dependencies
 pip install --upgrade pip
 pip install -r requirements.txt
+cp .env.example .env             # Add GEMINI_API_KEY (and optional QDRANT_URL / TAVILY_API_KEY)
 ```
 
-### 2. Running the FastAPI Gateway
+Start the FastAPI backend and Streamlit UI in separate terminals:
 ```bash
 uvicorn backend.app.main:app --host 0.0.0.0 --port 8000 --reload
-```
-Open your browser at **`http://localhost:8000/docs`** to explore the interactive OpenAPI Swagger UI.
-
-### 3. Running the Enterprise Dashboard
-```bash
 streamlit run app.py
 ```
-Open **`http://localhost:8501`** in your browser to access the multi-tab control center.
+
+### Docker Compose
+```bash
+docker compose up --build -d
+```
+`nexus-dashboard` waits for `nexus-backend` to pass `/api/v1/health` and connects to `http://nexus-backend:8000` via `API_BASE_URL`.
 
 ---
 
-## 🐳 Docker & Compose Deployment
-
-Deploy the entire stack with a single command:
+## Linting & Tests
 
 ```bash
-# Build and run dual FastAPI backend & Streamlit dashboard
-docker-compose up --build -d
+ruff check backend app.py tests evals
+pytest
 ```
 
-- **FastAPI Backend**: `http://localhost:8000`
-- **Streamlit Dashboard**: `http://localhost:8501`
+The test suite runs offline with mocked LLM/Tavily dependencies and real FastAPI `TestClient` integration checks.
 
 ---
 
-## 🧪 Automated Test & Verification Suite
+## License
 
-The repository includes an automated test suite verifying all core subsystems:
-1. `test_layout_aware_table_parsing`: Confirms tabular data converts into Markdown tables.
-2. `test_parent_child_hierarchical_chunking`: Validates child-to-parent chunk linkage.
-3. `test_knowledge_graph_builder_and_subgraph_search`: Tests entity-relation extraction and subgraph search.
-4. `test_python_code_interpreter_sandbox`: Tests execution of Pandas/NumPy calculation code.
-5. `test_nexus_multi_agent_orchestrator`: Tests full multi-agent workflow with conversational history.
-6. `test_fastapi_rest_endpoints`: Verifies FastAPI REST API endpoints using `TestClient`.
-
-Run the tests:
-```bash
-python tests/test_nexus.py
-```
-Expected output:
-```
-Running test_layout_aware_table_parsing...
-Running test_parent_child_hierarchical_chunking...
-Running test_knowledge_graph_builder_and_subgraph_search...
-Running test_python_code_interpreter_sandbox...
-Running test_nexus_multi_agent_orchestrator...
-Running test_fastapi_rest_endpoints...
-
-ALL NEXUSRAG AUTOMATED TESTS PASSED SUCCESSFULLY! [OK]
-```
-
----
-
-## 🛡️ Fault Tolerance & Model Cascade
-
-NexusRAG incorporates a multi-layer fallback strategy:
-
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                      NexusRAG Resilient Fallback Tree                  │
-├──────────────────────────┬─────────────────────────────────────────────┤
-│ Component                │ Fallback Mechanism                          │
-├──────────────────────────┼─────────────────────────────────────────────┤
-│ Primary Gemini 429 Quota │ Model Cascade (gemini-flash-lite-latest)    │
-│ Qdrant Cloud Down/Missing│ In-Memory Cosine Similarity Store (:memory:)│
-│ Gemini Embeddings Error  │ Deterministic Process-Invariant SHA-256 Hash│
-│ FlashRank Init Failure   │ RRF Score Normalized Ordering Pass-Through  │
-│ Local Tesseract Absent   │ Gemini Multimodal Vision PDF/Image OCR      │
-│ Context Grading Failure  │ Lexical Overlap Heuristic Evaluator         │
-│ Knowledge Base Empty     │ Autonomous Query Rewrite + Tavily Web Search│
-└──────────────────────────┴─────────────────────────────────────────────┘
-```
-
----
-
-## 📄 License & Acknowledgments
-
-- **License**: Distributed under the [MIT License](LICENSE).
-- **Core Open-Source Technologies**:
-  - [FastAPI](https://fastapi.tiangolo.com)
-  - [LangGraph & LangChain](https://github.com/langchain-ai/langgraph)
-  - [Google Gemini GenAI SDK](https://ai.google.dev/)
-  - [Qdrant Vector Engine](https://qdrant.tech/)
-  - [NetworkX Knowledge Graph](https://networkx.org/)
-  - [FlashRank Cross-Encoder](https://github.com/PrithivirajDamodaran/FlashRank)
-  - [Tavily AI Search](https://tavily.com/)
-  - [Streamlit](https://streamlit.io/)
+Distributed under the [MIT License](LICENSE).

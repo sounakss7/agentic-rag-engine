@@ -1,21 +1,12 @@
 """
-Document ingestion, layout-aware parsing, and indexing endpoints.
+Document ingestion, layout-aware parsing, inspection, and indexing endpoints.
 """
 
-from typing import List, Optional
-from fastapi import APIRouter, UploadFile, File, HTTPException
+from backend.app.core.container import ServiceContainer, get_container
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel
 
-from backend.app.services.ingestion.parser import LayoutAwareParser
-from backend.app.services.ingestion.chunker import HierarchicalChunker
-from backend.app.services.retrieval.hybrid import HybridRetrievalService
-
 router = APIRouter()
-
-# Shared Global Service Singletons
-parser = LayoutAwareParser()
-chunker = HierarchicalChunker()
-hybrid_service = HybridRetrievalService()
 
 
 class IngestionSummaryResponse(BaseModel):
@@ -28,15 +19,17 @@ class IngestionSummaryResponse(BaseModel):
 
 
 @router.post("/upload", response_model=IngestionSummaryResponse)
-async def upload_document(file: UploadFile = File(...)):
+async def upload_document(
+    file: UploadFile = File(...),
+    container: ServiceContainer = Depends(get_container),
+):
     """Uploads and indexes a document through layout-aware parent-child chunking and GraphRAG."""
     filename = file.filename or "uploaded_document"
     try:
         content = await file.read()
-        pages_data = parser.parse_document(content, filename)
-        child_chunks, parent_map = chunker.process_document(pages_data, filename)
-
-        res = hybrid_service.build_index(child_chunks, parent_map)
+        pages_data = container.parser.parse_document(content, filename)
+        child_chunks, parent_map = container.chunker.process_document(pages_data, filename)
+        res = container.hybrid_service.build_index(child_chunks, parent_map)
 
         return IngestionSummaryResponse(
             status="success",
@@ -44,27 +37,42 @@ async def upload_document(file: UploadFile = File(...)):
             pages=len(pages_data),
             child_chunks=len(child_chunks),
             parent_sections=len(parent_map),
-            graph_triples=res.get("graph_triples", 0)
+            graph_triples=res.get("graph_triples", 0),
         )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Ingestion failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Ingestion failed: {e}") from e
 
 
 @router.get("/documents")
-def list_documents():
-    """Lists indexed document chunks and parent sections."""
+def list_documents(container: ServiceContainer = Depends(get_container)):
+    """Lists indexed document chunks, parent sections, and knowledge graph stats."""
+    hs = container.hybrid_service
     return {
-        "total_child_chunks": len(hybrid_service.child_chunks),
-        "total_parent_sections": len(hybrid_service.parent_sections),
-        "knowledge_graph_nodes": hybrid_service.graph_store.graph.number_of_nodes(),
-        "knowledge_graph_edges": hybrid_service.graph_store.graph.number_of_edges(),
+        "total_child_chunks": len(hs.child_chunks),
+        "total_parent_sections": len(hs.parent_sections),
+        "knowledge_graph_nodes": hs.graph_store.graph.number_of_nodes(),
+        "knowledge_graph_edges": hs.graph_store.graph.number_of_edges(),
+    }
+
+
+@router.get("/documents/inspect")
+def inspect_documents(limit: int = 100, container: ServiceContainer = Depends(get_container)):
+    """Returns sample child chunks and linked parent context sections for UI inspection."""
+    hs = container.hybrid_service
+    safe_limit = max(1, min(limit, 500))
+    chunks = hs.child_chunks[:safe_limit]
+    parent_ids = {c.get("parent_id") for c in chunks if c.get("parent_id")}
+    parents = {pid: hs.parent_sections[pid] for pid in parent_ids if pid in hs.parent_sections}
+    return {
+        "total_child_chunks": len(hs.child_chunks),
+        "total_parent_sections": len(hs.parent_sections),
+        "child_chunks": chunks,
+        "parent_sections": parents,
     }
 
 
 @router.delete("/documents")
-def clear_documents():
-    """Clears all indexed chunks and graph entities."""
-    hybrid_service.child_chunks = []
-    hybrid_service.parent_sections = {}
-    hybrid_service.graph_store.clear()
+def clear_documents(container: ServiceContainer = Depends(get_container)):
+    """Clears all indexed chunks, Qdrant vectors, BM25 index, graph entities, and persisted state."""
+    container.hybrid_service.clear()
     return {"status": "cleared"}

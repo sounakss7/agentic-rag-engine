@@ -4,10 +4,11 @@ Robust multi-tier configuration using Pydantic Settings and dynamic secret resol
 """
 
 import os
-from typing import Optional, Dict, Any, List
-from pydantic import Field
-from pydantic_settings import BaseSettings
+from typing import Dict, List, Optional
+
 from dotenv import load_dotenv
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Load local environment variables from .env
 load_dotenv(override=False)
@@ -34,12 +35,19 @@ class Settings(BaseSettings):
     DEBUG: bool = False
 
     # LLM & Generation Models
-    PRIMARY_LLM: str = "gemini-3.5-flash-lite"
+    PRIMARY_LLM: str = "gemini-2.5-flash"
     CASCADE_MODELS: List[str] = Field(
-        default_factory=lambda: ["gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3.8-flash", "gemini-2.5-flash"]
+        default_factory=lambda: ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"]
     )
     EMBEDDING_MODEL: str = "gemini-embedding-001"
     EMBEDDING_DIM: int = 768
+
+    # API & Persistence Settings
+    CORS_ORIGINS: List[str] = Field(
+        default_factory=lambda: ["http://localhost:8501", "http://127.0.0.1:8501"]
+    )
+    INDEX_STATE_PATH: str = "data/index_state.json"
+    SANDBOX_TIMEOUT_SECONDS: int = 5
 
     # Chunking & Hierarchical Ingestion
     PARENT_CHUNK_SIZE: int = 1200
@@ -64,9 +72,7 @@ class Settings(BaseSettings):
     TAVILY_API_KEY: Optional[str] = None
     LANGCHAIN_API_KEY: Optional[str] = None
 
-    class Config:
-        case_sensitive = True
-        extra = "allow"
+    model_config = SettingsConfigDict(case_sensitive=True, extra="allow")
 
     @property
     def active_gemini_key(self) -> Optional[str]:

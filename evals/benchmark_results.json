@@ -1,0 +1,43 @@
+{
+  "mode": "offline",
+  "corpus_files": [
+    "sample_corp_filing.md",
+    "sample_subsidiary_notes.md"
+  ],
+  "total_questions": 12,
+  "index_stats": {
+    "child_chunks": 19,
+    "parent_sections": 3,
+    "graph_nodes": 9,
+    "graph_edges": 6,
+    "graph_triples_extracted": 6
+  },
+  "ablation_results": {
+    "naive_bm25_flat": {
+      "context_recall_at_4": 0.818,
+      "mrr": 0.727,
+      "multihop_recall": 1.0,
+      "quantitative_sandbox_accuracy": 0.0,
+      "retrieval_p50_ms": 0.2,
+      "retrieval_p95_ms": 0.35
+    },
+    "hybrid_parent_rerank": {
+      "context_recall_at_4": 0.818,
+      "mrr": 0.818,
+      "multihop_recall": 0.333,
+      "quantitative_sandbox_accuracy": 0.0,
+      "retrieval_p50_ms": 5.52,
+      "retrieval_p95_ms": 9.29
+    },
+    "nexusrag_full_graph": {
+      "context_recall_at_4": 0.909,
+      "mrr": 0.831,
+      "multihop_recall": 0.667,
+      "quantitative_sandbox_accuracy": 1.0,
+      "retrieval_p50_ms": 8.78,
+      "retrieval_p95_ms": 86.94
+    }
+  },
+  "sandbox_p50_ms": 1345.26,
+  "negative_control_clean_abstention": true
+}

@@ -1,59 +1,38 @@
 """
 NexusRAG Enterprise Control Center & Interactive Multi-Agent Research Interface.
-Provides interactive Deep-Research chat, sub-task visualization, Python code sandbox output,
-Knowledge Graph exploration, Parent-Child chunk inspection, and RAGAS benchmarking.
+Communicates exclusively with the decoupled FastAPI backend over HTTP / SSE.
 """
 
+import json
 import os
-import sys
 import time
+from typing import Any, Dict, Optional
+
+import httpx
 import pandas as pd
 import streamlit as st
 
-# Add workspace to sys.path
-sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
-
-from backend.app.core.config import settings, get_degraded_status
-from backend.app.core.logging import logger
-from backend.app.services.ingestion.parser import LayoutAwareParser
-from backend.app.services.ingestion.chunker import HierarchicalChunker
-from backend.app.services.retrieval.hybrid import HybridRetrievalService
-from backend.app.services.agents.orchestrator import NexusOrchestrator
-from backend.app.services.evaluation.evaluator import NexusEvaluator
+DEFAULT_API_URL = os.getenv("API_BASE_URL", "http://localhost:8000").rstrip("/")
 
 # ==================== PAGE CONFIGURATION ====================
 st.set_page_config(
     page_title="NexusRAG | Autonomous Deep-Research & Graph-RAG",
     page_icon="⚡",
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="expanded",
 )
 
-# Enterprise Glassmorphic Dark Styling
-st.markdown("""
+st.markdown(
+    """
 <style>
     .main { background: linear-gradient(135deg, #090d16 0%, #0d1527 100%); }
     .stApp { color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    
-    .nexus-card {
-        background: rgba(15, 23, 42, 0.75);
-        border: 1px solid rgba(56, 189, 248, 0.2);
-        border-radius: 12px;
-        padding: 1.25rem;
-        margin-bottom: 1rem;
-        box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
-        backdrop-filter: blur(8px);
-    }
     .badge-qdrant {
         background: linear-gradient(90deg, #10b981 0%, #059669 100%);
         color: white; padding: 4px 10px; border-radius: 6px; font-weight: 600; font-size: 0.8rem;
     }
     .badge-web {
         background: linear-gradient(90deg, #f59e0b 0%, #d97706 100%);
-        color: white; padding: 4px 10px; border-radius: 6px; font-weight: 600; font-size: 0.8rem;
-    }
-    .badge-code {
-        background: linear-gradient(90deg, #8b5cf6 0%, #6d28d9 100%);
         color: white; padding: 4px 10px; border-radius: 6px; font-weight: 600; font-size: 0.8rem;
     }
     .stButton>button {
@@ -66,103 +45,109 @@ st.markdown("""
         box-shadow: 0 0 15px rgba(56, 189, 248, 0.4);
     }
 </style>
-""", unsafe_allow_html=True)
+""",
+    unsafe_allow_html=True,
+)
 
-
-# ==================== INITIALIZE STATE & SERVICES ====================
-if "parser" not in st.session_state:
-    st.session_state.parser = LayoutAwareParser()
-if "chunker" not in st.session_state:
-    st.session_state.chunker = HierarchicalChunker()
-if "hybrid_service" not in st.session_state:
-    st.session_state.hybrid_service = HybridRetrievalService()
-if "orchestrator" not in st.session_state:
-    st.session_state.orchestrator = NexusOrchestrator(st.session_state.hybrid_service)
-if "evaluator" not in st.session_state:
-    st.session_state.evaluator = NexusEvaluator()
+# ==================== SESSION STATE ====================
+if "api_base_url" not in st.session_state:
+    st.session_state.api_base_url = DEFAULT_API_URL
 if "chat_history" not in st.session_state:
     st.session_state.chat_history = []
-if "indexed_docs_meta" not in st.session_state:
-    st.session_state.indexed_docs_meta = []
+
+
+def _api_get(path: str, params: Optional[Dict[str, Any]] = None, timeout: float = 10.0) -> Optional[Dict[str, Any]]:
+    url = f"{st.session_state.api_base_url}{path}"
+    try:
+        with httpx.Client(timeout=timeout) as client:
+            resp = client.get(url, params=params)
+            resp.raise_for_status()
+            return resp.json()
+    except Exception:
+        return None
 
 
 # ==================== SIDEBAR ====================
 with st.sidebar:
     st.markdown("## ⚡ NexusRAG")
-    st.markdown("*Autonomous Deep-Research & Graph-RAG*")
+    st.markdown("*Decoupled FastAPI + Multi-Agent GraphRAG*")
     st.markdown("---")
 
-    # API Key & Configuration Expander
-    with st.expander("🔑 API Keys & Settings", expanded=False):
-        gemini_input = st.text_input("Gemini API Key", value=settings.active_gemini_key or "", type="password")
-        if gemini_input:
-            settings.GEMINI_API_KEY = gemini_input
+    with st.expander("🌐 Backend Connection", expanded=False):
+        api_in = st.text_input("FastAPI Base URL", value=st.session_state.api_base_url)
+        if api_in:
+            st.session_state.api_base_url = api_in.strip().rstrip("/")
+        st.caption("API keys are configured server-side via `.env` on the FastAPI service.")
 
-        tavily_input = st.text_input("Tavily API Key", value=settings.active_tavily_key or "", type="password")
-        if tavily_input:
-            settings.TAVILY_API_KEY = tavily_input
+    health_data = _api_get("/api/v1/health", timeout=3.0)
+    docs_stats = _api_get("/api/v1/documents", timeout=3.0) if health_data else None
 
-        qdrant_url_in = st.text_input("Qdrant URL", value=settings.active_qdrant_url or "")
-        if qdrant_url_in:
-            settings.QDRANT_URL = qdrant_url_in
+    if not health_data:
+        st.error(
+            f"FastAPI backend unreachable at `{st.session_state.api_base_url}`. "
+            "Start it with `uvicorn backend.app.main:app --port 8000`."
+        )
 
-        qdrant_key_in = st.text_input("Qdrant API Key", value=settings.active_qdrant_key or "", type="password")
-        if qdrant_key_in:
-            settings.QDRANT_API_KEY = qdrant_key_in
-
-    # Ingestion Section
     st.markdown("### 📂 Document Ingestion")
     uploaded_files = st.file_uploader(
         "Upload Reference Documents",
         type=["pdf", "png", "jpg", "jpeg", "txt", "md", "csv"],
-        accept_multiple_files=True
+        accept_multiple_files=True,
     )
 
-    if uploaded_files:
-        if st.button("🚀 Process & Index Documents"):
-            with st.spinner("Executing Layout-Aware Parsing, Hierarchical Chunking & Graph Extraction..."):
-                all_child_chunks = []
-                all_parents = {}
-
+    if uploaded_files and st.button("🚀 Process & Index Documents"):
+        with st.spinner("Uploading & indexing via FastAPI Gateway..."):
+            total_chunks = 0
+            total_triples = 0
+            errors = []
+            with httpx.Client(timeout=120.0) as client:
                 for uf in uploaded_files:
                     uf.seek(0)
-                    file_bytes = uf.read()
-                    filename = uf.name
+                    try:
+                        resp = client.post(
+                            f"{st.session_state.api_base_url}/api/v1/upload",
+                            files={"file": (uf.name, uf.read(), uf.type or "application/octet-stream")},
+                        )
+                        resp.raise_for_status()
+                        data = resp.json()
+                        total_chunks += data.get("child_chunks", 0)
+                        total_triples += data.get("graph_triples", 0)
+                    except Exception as exc:
+                        errors.append(f"{uf.name}: {exc}")
 
-                    pages_data = st.session_state.parser.parse_document(file_bytes, filename)
-                    child_chunks, parent_map = st.session_state.chunker.process_document(pages_data, filename)
+            if errors:
+                st.error("Some uploads failed:\n" + "\n".join(errors))
+            if total_chunks > 0 or not errors:
+                st.success(f"Indexed {total_chunks} atomic chunks & {total_triples} Graph relations!")
+                st.rerun()
 
-                    all_child_chunks.extend(child_chunks)
-                    all_parents.update(parent_map)
-                    st.session_state.indexed_docs_meta.append({
-                        "filename": filename,
-                        "pages": len(pages_data),
-                        "chunks": len(child_chunks)
-                    })
-
-                index_res = st.session_state.hybrid_service.build_index(all_child_chunks, all_parents)
-                st.success(f"Indexed {index_res['indexed_chunks']} atomic chunks & {index_res['graph_triples']} Graph relations!")
-
-    # System Status Metrics
     st.markdown("---")
     st.markdown("### 📊 Engine Status")
-    status = settings.key_status()
-    st.markdown(f"**Gemini API:** {'🟢 Active' if status['GEMINI_API_KEY'] else '🔴 Missing'}")
-    st.markdown(f"**Qdrant Cloud:** {'🟢 Active' if status['QDRANT_URL'] else '🟡 Local Memory'}")
-    st.markdown(f"**Tavily Web Search:** {'🟢 Active' if status['TAVILY_API_KEY'] else '🔴 Missing'}")
-    st.markdown(f"**Knowledge Graph:** {st.session_state.hybrid_service.graph_store.graph.number_of_nodes()} Nodes | {st.session_state.hybrid_service.graph_store.graph.number_of_edges()} Edges")
-
-    degraded = get_degraded_status()
-    if degraded:
-        st.warning(f"Active Fallbacks: {', '.join(degraded.keys())}")
+    if health_data:
+        key_status = health_data.get("key_status", {})
+        st.markdown("**FastAPI Gateway:** 🟢 Connected")
+        st.markdown(f"**Gemini API:** {'🟢 Active' if key_status.get('GEMINI_API_KEY') else '🔴 Missing'}")
+        st.markdown(f"**Qdrant Cloud:** {'🟢 Active' if key_status.get('QDRANT_URL') else '🟡 Local Memory'}")
+        st.markdown(f"**Tavily Web Search:** {'🟢 Active' if key_status.get('TAVILY_API_KEY') else '🔴 Missing'}")
+        if docs_stats:
+            st.markdown(
+                f"**Knowledge Graph:** {docs_stats.get('knowledge_graph_nodes', 0)} Nodes | "
+                f"{docs_stats.get('knowledge_graph_edges', 0)} Edges"
+            )
+        degraded = health_data.get("degraded_components", {})
+        if degraded:
+            st.warning(f"Active Fallbacks: {', '.join(degraded.keys())}")
+    else:
+        st.markdown("**FastAPI Gateway:** 🔴 Offline")
 
     if st.button("🗑️ Clear All Indexed Data"):
-        st.session_state.hybrid_service.child_chunks = []
-        st.session_state.hybrid_service.parent_sections = {}
-        st.session_state.hybrid_service.graph_store.clear()
-        st.session_state.chat_history = []
-        st.session_state.indexed_docs_meta = []
-        st.rerun()
+        try:
+            with httpx.Client(timeout=15.0) as client:
+                client.delete(f"{st.session_state.api_base_url}/api/v1/documents").raise_for_status()
+            st.session_state.chat_history = []
+            st.rerun()
+        except Exception as exc:
+            st.error(f"Failed to clear index: {exc}")
 
 
 # ==================== MAIN TABS ====================
@@ -170,43 +155,44 @@ tab_chat, tab_graph, tab_inspector, tab_ragas = st.tabs([
     "🧠 Autonomous Research Chat",
     "🕸️ Knowledge Graph Explorer",
     "📑 Parent-Child Inspector",
-    "📊 RAGAS Benchmarking"
+    "📊 RAGAS Benchmarking",
 ])
 
 # ----------------- TAB 1: CHAT -----------------
 with tab_chat:
     st.markdown("### 🧠 NexusRAG Autonomous Research Interface")
-    st.markdown("Autonomous query decomposition, concurrent multi-source retrieval, deterministic code execution, and real-time token streaming.")
+    st.markdown("Autonomous query decomposition, parallel multi-source retrieval, isolated Python sandbox, and live SSE streaming.")
 
-    # Specialist Engine Selector Controls
     col_s1, col_s2 = st.columns([3, 1])
     with col_s1:
         selected_specialists = st.multiselect(
-            "⚡ Active Research Specialist Engines (Run Simultaneously in Parallel)",
+            "⚡ Active Research Specialist Engines",
             options=["vector", "graph", "web", "code"],
             default=["vector", "graph"],
             format_func=lambda x: {
                 "vector": "⚡ Vector Store (Qdrant Dense + BM25)",
                 "graph": "🕸️ GraphRAG (Knowledge Graph Subgraphs)",
                 "web": "🌐 Live Web Grounding (Tavily Search Engine)",
-                "code": "🐍 Python Sandbox (Deterministic Calculations)"
+                "code": "🐍 Python Sandbox (Deterministic Calculations)",
             }[x],
-            help="Select 2 or more specialist engines to trigger simultaneous parallel execution!"
         )
     with col_s2:
         if len(selected_specialists) > 1:
-            st.success(f"🚀 **Parallel Mode:** {len(selected_specialists)} specialists run simultaneously!")
+            st.success(f"🚀 **Parallel Mode:** {len(selected_specialists)} specialists active")
         else:
             st.info("Single specialist active.")
 
-    # Render History
     for msg in st.session_state.chat_history:
         with st.chat_message(msg["role"]):
             st.markdown(msg["content"])
             if "source_type" in msg:
                 badge_class = "badge-qdrant" if "Qdrant" in msg["source_type"] else "badge-web"
                 lat_str = f" | Latency: **{msg['latency']}s**" if "latency" in msg else ""
-                st.markdown(f"<span class='{badge_class}'>{msg['source_type']}</span> &nbsp; Confidence: **{msg.get('confidence_score', 0)*100:.0f}%**{lat_str}", unsafe_allow_html=True)
+                st.markdown(
+                    f"<span class='{badge_class}'>{msg['source_type']}</span> &nbsp; "
+                    f"Confidence: **{msg.get('confidence_score', 0) * 100:.0f}%**{lat_str}",
+                    unsafe_allow_html=True,
+                )
 
             if msg.get("code_result"):
                 with st.expander("🐍 Executed Python Sandbox Calculation"):
@@ -224,58 +210,78 @@ with tab_chat:
                     for tr in msg["node_trace"]:
                         st.text(tr)
 
-    # Chat Input
     query = st.chat_input("Ask a question, document summary, comparative query, or quantitative problem...")
 
     if query:
-        # User message
+        prior_history = list(st.session_state.chat_history)
         st.session_state.chat_history.append({"role": "user", "content": query})
         with st.chat_message("user"):
             st.markdown(query)
 
-        # Agent execution with real-time status and token streaming
         with st.chat_message("assistant"):
-            status_box = st.status("⚡ Dispatching NexusRAG Multi-Agent Orchestrator...", expanded=True)
+            status_box = st.status("⚡ Dispatching request to FastAPI SSE stream...", expanded=True)
             response_placeholder = st.empty()
             streamed_text = ""
-            final_data = {}
+            final_data: Dict[str, Any] = {}
+            code_snippet = None
+            code_out = None
             start_time = time.time()
 
             try:
-                for event in st.session_state.orchestrator.run_stream(
-                    query=query,
-                    enabled_specialists=selected_specialists,
-                    chat_history=st.session_state.chat_history
-                ):
-                    if event["type"] == "status":
-                        status_box.write(event["message"])
-                    elif event["type"] == "token":
-                        streamed_text += event["content"]
-                        response_placeholder.markdown(streamed_text + "▌")
-                    elif event["type"] == "final_result":
-                        final_data = event["data"]
+                payload = {
+                    "query": query,
+                    "chat_history": [
+                        {"role": m["role"], "content": m["content"]}
+                        for m in prior_history[-6:]
+                    ],
+                    "enabled_specialists": selected_specialists,
+                }
+                with httpx.Client(timeout=120.0) as client:
+                    with client.stream(
+                        "POST",
+                        f"{st.session_state.api_base_url}/api/v1/chat/stream",
+                        json=payload,
+                    ) as resp:
+                        resp.raise_for_status()
+                        for line in resp.iter_lines():
+                            if not line or not line.startswith("data: "):
+                                continue
+                            event = json.loads(line[6:])
+                            ev_type = event.get("event")
+                            if ev_type in ("start", "trace"):
+                                status_box.write(event.get("step") or event.get("message", ""))
+                            elif ev_type == "token":
+                                streamed_text += event.get("content", "")
+                                response_placeholder.markdown(streamed_text + "▌")
+                            elif ev_type == "code_execution":
+                                code_snippet = event.get("code")
+                                code_out = event.get("output")
+                            elif ev_type == "answer":
+                                final_data = event
+                            elif ev_type == "error":
+                                raise RuntimeError(event.get("detail", "Unknown streaming error"))
 
                 latency = round(time.time() - start_time, 2)
-                num_specs = len(selected_specialists)
-                spec_label = f"{num_specs} specialists simultaneously in parallel" if num_specs > 1 else "specialist"
                 status_box.update(
-                    label=f"✅ Research Completed in {latency}s ({spec_label})",
+                    label=f"✅ Research Completed in {latency}s",
                     state="complete",
-                    expanded=False
+                    expanded=False,
                 )
 
-                final_text = final_data.get("final_answer", streamed_text)
+                final_text = final_data.get("answer", streamed_text)
                 response_placeholder.markdown(final_text)
 
                 src_type = final_data.get("source_type", "NexusRAG Multi-Source")
                 conf = final_data.get("confidence_score", 0.0)
-                code_snippet = final_data.get("code_generated")
-                code_out = final_data.get("code_execution_result")
                 trace = final_data.get("node_trace", [])
                 citations = final_data.get("citations", [])
 
                 badge_class = "badge-qdrant" if "Qdrant" in src_type else "badge-web"
-                st.markdown(f"<span class='{badge_class}'>{src_type}</span> &nbsp; Confidence: **{conf*100:.0f}%** | Latency: **{latency}s**", unsafe_allow_html=True)
+                st.markdown(
+                    f"<span class='{badge_class}'>{src_type}</span> &nbsp; "
+                    f"Confidence: **{conf * 100:.0f}%** | Latency: **{latency}s**",
+                    unsafe_allow_html=True,
+                )
 
                 if code_out:
                     with st.expander("🐍 Python Code Sandbox Calculation"):
@@ -294,7 +300,6 @@ with tab_chat:
                         for step in trace:
                             st.text(step)
 
-                # Append to history
                 st.session_state.chat_history.append({
                     "role": "assistant",
                     "content": final_text,
@@ -304,9 +309,8 @@ with tab_chat:
                     "code_snippet": code_snippet,
                     "code_result": code_out,
                     "node_trace": trace,
-                    "citations": citations
+                    "citations": citations,
                 })
-
             except Exception as ex:
                 status_box.update(label=f"❌ Error during execution: {ex}", state="error", expanded=True)
                 st.error(f"Execution failed: {ex}")
@@ -315,21 +319,20 @@ with tab_chat:
 # ----------------- TAB 2: KNOWLEDGE GRAPH -----------------
 with tab_graph:
     st.markdown("### 🕸️ GraphRAG Knowledge Graph Explorer")
-    st.markdown("Visualizes extracted entity-relation-entity triples and semantic connection networks.")
+    st.markdown("Visualizes extracted entity-relation-entity triples fetched from `/api/v1/visualize`.")
 
-    g_nodes = st.session_state.hybrid_service.graph_store.graph.number_of_nodes()
-    g_edges = st.session_state.hybrid_service.graph_store.graph.number_of_edges()
-
-    if g_nodes > 0:
+    vis_data = _api_get("/api/v1/visualize", params={"limit": 100})
+    if vis_data and vis_data.get("total_nodes", 0) > 0:
+        g_nodes = vis_data["total_nodes"]
+        g_edges = vis_data["total_edges"]
         c1, c2, c3 = st.columns(3)
         c1.metric("Total Graph Entities", g_nodes)
         c2.metric("Total Relational Edges", g_edges)
         c3.metric("Graph Density", f"{g_edges / max(1, g_nodes):.2f}")
 
-        vis_data = st.session_state.hybrid_service.graph_store.get_visualization_data(max_nodes=100)
         edges_df = pd.DataFrame([
             {"Subject (Entity)": e["from"], "Predicate (Relation)": e["label"], "Object (Target)": e["to"]}
-            for e in vis_data["edges"]
+            for e in vis_data.get("edges", [])
         ])
         st.markdown("#### 🔗 Extracted Relational Triples")
         st.dataframe(edges_df, use_container_width=True)
@@ -340,20 +343,24 @@ with tab_graph:
 # ----------------- TAB 3: DOCUMENT INSPECTOR -----------------
 with tab_inspector:
     st.markdown("### 📑 Parent-Child Document Hierarchy Inspector")
-    st.markdown("Inspect how large parent context sections are linked to atomic child chunks for precision retrieval.")
+    st.markdown("Inspects child chunks and linked parent sections fetched from `/api/v1/documents/inspect`.")
 
-    chunks = st.session_state.hybrid_service.child_chunks
-    parents = st.session_state.hybrid_service.parent_sections
+    inspect_data = _api_get("/api/v1/documents/inspect", params={"limit": 100})
+    chunks = inspect_data.get("child_chunks", []) if inspect_data else []
+    parents = inspect_data.get("parent_sections", {}) if inspect_data else {}
 
     if chunks:
         c1, c2 = st.columns(2)
-        c1.metric("Total Atomic Child Chunks", len(chunks))
-        c2.metric("Total Parent Sections", len(parents))
+        c1.metric("Total Atomic Child Chunks", inspect_data.get("total_child_chunks", len(chunks)))
+        c2.metric("Total Parent Sections", inspect_data.get("total_parent_sections", len(parents)))
 
         selected_chunk_idx = st.selectbox(
             "Select Child Chunk to Inspect",
             options=range(len(chunks)),
-            format_func=lambda i: f"Chunk {i+1}: {chunks[i]['content'][:60]}... (Page {chunks[i]['metadata'].get('page', 1)})"
+            format_func=lambda i: (
+                f"Chunk {i + 1}: {chunks[i]['content'][:60]}... "
+                f"(Page {chunks[i]['metadata'].get('page', 1)})"
+            ),
         )
 
         selected_chunk = chunks[selected_chunk_idx]
@@ -378,37 +385,52 @@ with tab_inspector:
 # ----------------- TAB 4: RAGAS BENCHMARK -----------------
 with tab_ragas:
     st.markdown("### 📊 Automated RAGAS Quality Benchmarking")
-    st.markdown("Evaluates response Faithfulness, Context Precision, and the true Harmonic Mean ($F_1$) Score.")
+    st.markdown("Evaluates Faithfulness, Context Precision, and Harmonic Mean ($F_1$) via `/api/v1/evaluate`.")
 
     if st.button("⚡ Run Quantitative Benchmark"):
-        with st.spinner("Benchmarking test queries against active index..."):
+        with st.spinner("Benchmarking queries against FastAPI backend..."):
             test_queries = [
                 "What are the core technical advantages of GraphRAG over pure vector search?",
                 "How does parent-child hierarchical chunking prevent information loss?",
-                "What is the function of the Citation Verification Critic?"
+                "What is the function of the Citation Verification Critic?",
             ]
-
             results = []
-            for t_q in test_queries:
-                t0 = time.time()
-                res = st.session_state.orchestrator.run(t_q)
-                lat = round(time.time() - t0, 2)
+            with httpx.Client(timeout=120.0) as client:
+                for t_q in test_queries:
+                    t0 = time.time()
+                    chat_resp = client.post(
+                        f"{st.session_state.api_base_url}/api/v1/chat",
+                        json={"query": t_q},
+                    )
+                    chat_resp.raise_for_status()
+                    chat_data = chat_resp.json()
+                    lat = round(time.time() - t0, 2)
 
-                contexts = [c.get("content", "") for c in res.get("graded_documents", [])] or ["General domain knowledge context"]
-                eval_out = st.session_state.evaluator.evaluate_response(t_q, res.get("final_answer", ""), contexts)
+                    contexts = [c.get("snippet", "") for c in chat_data.get("citations", [])] or [
+                        "No indexed contexts available"
+                    ]
+                    eval_resp = client.post(
+                        f"{st.session_state.api_base_url}/api/v1/evaluate",
+                        json={
+                            "query": t_q,
+                            "generation": chat_data.get("answer", ""),
+                            "contexts": contexts,
+                        },
+                    )
+                    eval_resp.raise_for_status()
+                    eval_out = eval_resp.json()
 
-                results.append({
-                    "Query": t_q,
-                    "Faithfulness": eval_out["faithfulness"],
-                    "Context Precision": eval_out["context_precision"],
-                    "Harmonic RAGAS": eval_out["ragas_score"],
-                    "Latency (s)": lat
-                })
+                    results.append({
+                        "Query": t_q,
+                        "Faithfulness": eval_out["faithfulness"],
+                        "Context Precision": eval_out["context_precision"],
+                        "Harmonic RAGAS": eval_out["ragas_score"],
+                        "Latency (s)": lat,
+                    })
 
             df = pd.DataFrame(results)
             col1, col2, col3 = st.columns(3)
-            col1.metric("Average Faithfulness", f"{df['Faithfulness'].mean()*100:.1f}%")
-            col2.metric("Average Precision", f"{df['Context Precision'].mean()*100:.1f}%")
-            col3.metric("Average RAGAS F1", f"{df['Harmonic RAGAS'].mean()*100:.1f}%")
-
+            col1.metric("Average Faithfulness", f"{df['Faithfulness'].mean() * 100:.1f}%")
+            col2.metric("Average Precision", f"{df['Context Precision'].mean() * 100:.1f}%")
+            col3.metric("Average RAGAS F1", f"{df['Harmonic RAGAS'].mean() * 100:.1f}%")
             st.dataframe(df, use_container_width=True)

@@ -3,23 +3,23 @@ NexusRAG Chat & Deep-Research Endpoints.
 Provides both standard JSON responses and real-time Server-Sent Events (SSE) streaming.
 """
 
-import json
 import asyncio
-from typing import List, Dict, Any, Optional
-from fastapi import APIRouter, HTTPException
+import json
+import threading
+from typing import Any, Dict, List, Optional
+
+from backend.app.core.container import ServiceContainer, get_container
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from backend.app.api.v1.endpoints.documents import hybrid_service
-from backend.app.services.agents.orchestrator import NexusOrchestrator
-
 router = APIRouter()
-orchestrator = NexusOrchestrator(hybrid_service)
 
 
 class ChatRequest(BaseModel):
     query: str = Field(description="The user's question or research request")
     chat_history: Optional[List[Dict[str, Any]]] = Field(default_factory=list)
+    enabled_specialists: Optional[List[str]] = Field(default=None)
 
 
 class CitationItem(BaseModel):
@@ -43,12 +43,16 @@ class ChatResponse(BaseModel):
 
 
 @router.post("/chat", response_model=ChatResponse)
-async def execute_chat(request: ChatRequest):
+async def execute_chat(
+    request: ChatRequest,
+    container: ServiceContainer = Depends(get_container),
+):
     """Executes the full NexusRAG multi-agent research workflow synchronously."""
     try:
-        res = orchestrator.run(
+        res = container.orchestrator.run(
             query=request.query,
-            chat_history=request.chat_history
+            enabled_specialists=request.enabled_specialists,
+            chat_history=request.chat_history,
         )
         return ChatResponse(
             answer=res.get("final_answer", ""),
@@ -59,50 +63,75 @@ async def execute_chat(request: ChatRequest):
             code_execution_result=res.get("code_execution_result"),
             critic_passed=res.get("critic_passed", True),
             critic_feedback=res.get("critic_feedback", ""),
-            node_trace=res.get("node_trace", [])
+            node_trace=res.get("node_trace", []),
         )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Research agent workflow failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Research agent workflow failed: {e}") from e
 
 
 @router.post("/chat/stream")
-async def execute_chat_stream(request: ChatRequest):
+async def execute_chat_stream(
+    request: ChatRequest,
+    container: ServiceContainer = Depends(get_container),
+):
     """
-    Streams multi-agent thought steps, code execution logs, and final answer tokens via Server-Sent Events (SSE).
+    Streams multi-agent thought steps, tokens, code execution logs, and final verified answer
+    in real time via Server-Sent Events (SSE).
     """
+    orchestrator = container.orchestrator
+
     async def event_generator():
         yield f"data: {json.dumps({'event': 'start', 'message': 'Initializing NexusRAG Orchestration Engine...'})}\n\n"
-        await asyncio.sleep(0.05)
 
-        # Run orchestrator in threadpool to keep event loop responsive
-        loop = asyncio.get_event_loop()
-        res = await loop.run_in_executor(
-            None,
-            orchestrator.run,
-            request.query,
-            request.chat_history
-        )
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue = asyncio.Queue()
+        sentinel = object()
 
-        # Stream traces sequentially
-        for step in res.get("node_trace", []):
-            yield f"data: {json.dumps({'event': 'trace', 'step': step})}\n\n"
-            await asyncio.sleep(0.04)
+        def _producer():
+            try:
+                for event in orchestrator.run_stream(
+                    query=request.query,
+                    enabled_specialists=request.enabled_specialists,
+                    chat_history=request.chat_history,
+                ):
+                    loop.call_soon_threadsafe(queue.put_nowait, ("event", event))
+            except Exception as exc:
+                loop.call_soon_threadsafe(queue.put_nowait, ("error", str(exc)))
+            finally:
+                loop.call_soon_threadsafe(queue.put_nowait, ("done", sentinel))
 
-        # Stream code execution if present
-        if res.get("code_execution_result"):
-            yield f"data: {json.dumps({'event': 'code_execution', 'code': res.get('code_generated'), 'output': res.get('code_execution_result')})}\n\n"
-            await asyncio.sleep(0.05)
+        worker = threading.Thread(target=_producer, daemon=True)
+        worker.start()
 
-        # Stream final answer
-        payload = {
-            "event": "answer",
-            "answer": res.get("final_answer", ""),
-            "confidence_score": res.get("confidence_score", 0.0),
-            "source_type": res.get("source_type", "NexusRAG Multi-Source"),
-            "citations": res.get("citations", []),
-            "critic_passed": res.get("critic_passed", True)
-        }
-        yield f"data: {json.dumps(payload)}\n\n"
+        while True:
+            kind, payload = await queue.get()
+            if kind == "done":
+                break
+            if kind == "error":
+                yield f"data: {json.dumps({'event': 'error', 'detail': payload})}\n\n"
+                break
+
+            ev_type = payload.get("type")
+            if ev_type == "status":
+                yield f"data: {json.dumps({'event': 'trace', 'step': payload.get('message', '')})}\n\n"
+            elif ev_type == "token":
+                yield f"data: {json.dumps({'event': 'token', 'content': payload.get('content', '')})}\n\n"
+            elif ev_type == "final_result":
+                data = payload.get("data", {})
+                if data.get("code_execution_result"):
+                    yield f"data: {json.dumps({'event': 'code_execution', 'code': data.get('code_generated'), 'output': data.get('code_execution_result')})}\n\n"
+                answer_payload = {
+                    "event": "answer",
+                    "answer": data.get("final_answer", ""),
+                    "confidence_score": data.get("confidence_score", 0.0),
+                    "source_type": data.get("source_type", "NexusRAG Multi-Source"),
+                    "citations": data.get("citations", []),
+                    "critic_passed": data.get("critic_passed", True),
+                    "critic_feedback": data.get("critic_feedback", ""),
+                    "node_trace": data.get("node_trace", []),
+                }
+                yield f"data: {json.dumps(answer_payload)}\n\n"
+
         yield f"data: {json.dumps({'event': 'done'})}\n\n"
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")

@@ -4,18 +4,16 @@ Performs autonomous query decomposition, HyDE semantic expansion, and quantitati
 """
 
 import json
-from typing import Dict, Any, List
-from pydantic import BaseModel, Field
+from typing import Any, Dict, List
 
-from backend.app.core.config import settings
+from backend.app.core.llm import (
+    genai_types,
+    generate_content_with_cascade,
+    get_genai_client,
+    strip_json_fences,
+)
 from backend.app.core.logging import logger
-
-try:
-    from google import genai
-    from google.genai import types
-except ImportError:
-    genai = None
-    types = None
+from pydantic import BaseModel, Field
 
 
 class PlanDecomposition(BaseModel):
@@ -27,29 +25,19 @@ class PlanDecomposition(BaseModel):
 class MasterPlannerAgent:
     """Master Planner Agent orchestrating task decomposition and intent analysis."""
 
-    def __init__(self):
-        self._genai_client = None
-
-    def _get_genai_client(self):
-        if self._genai_client is None and genai is not None and settings.active_gemini_key:
-            self._genai_client = genai.Client(api_key=settings.active_gemini_key)
-        return self._genai_client
-
     def plan_query(self, query: str, chat_history: List[Dict[str, Any]]) -> Dict[str, Any]:
         """
         Decomposes user query and produces an execution roadmap.
-        Includes zero-latency fast-track detection for document summaries.
+        Includes fast-track detection for document summaries.
         """
         q_lower = query.lower().strip()
 
-        # 1. Fast-track for document summarization or overview requests
         summary_triggers = [
             "summary", "summarize", "overview", "what is this document", "what is the document",
             "from the above document", "from this document", "tell me about the document",
             "explain the document", "briefly describe the document", "main points"
         ]
-        is_doc_summary = any(tr in q_lower for tr in summary_triggers)
-        if is_doc_summary:
+        if any(tr in q_lower for tr in summary_triggers):
             return {
                 "is_quantitative": False,
                 "is_document_summary": True,
@@ -57,7 +45,6 @@ class MasterPlannerAgent:
                 "hyde_expansion": query,
             }
 
-        # 2. Strict quantitative calculation check
         math_triggers = [
             "calculate", "compute", "difference between", "percentage increase",
             "growth rate", "sum of", "average of", "ratio of", "multiply", "divide"
@@ -66,8 +53,7 @@ class MasterPlannerAgent:
         has_digits = any(c.isdigit() for c in query)
         is_strictly_quant = has_math_words and (has_digits or "calculate" in q_lower or "compute" in q_lower)
 
-        client = self._get_genai_client()
-        if not client:
+        if not get_genai_client():
             return {
                 "is_quantitative": is_strictly_quant,
                 "is_document_summary": False,
@@ -78,7 +64,9 @@ class MasterPlannerAgent:
         history_context = ""
         if chat_history:
             recent = chat_history[-3:]
-            history_context = "Prior Conversation:\n" + "\n".join([f"{m.get('role', 'user')}: {m.get('content', '')}" for m in recent]) + "\n\n"
+            history_context = "Prior Conversation:\n" + "\n".join(
+                f"{m.get('role', 'user')}: {m.get('content', '')}" for m in recent
+            ) + "\n\n"
 
         prompt = (
             "You are a Principal AI Research Planner.\n"
@@ -90,32 +78,28 @@ class MasterPlannerAgent:
             f"User Question: {query}\n"
         )
 
-        for model_name in settings.CASCADE_MODELS:
+        cfg = (
+            genai_types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=PlanDecomposition,
+                temperature=0.1,
+            )
+            if genai_types
+            else None
+        )
+        raw_text = generate_content_with_cascade(prompt, config=cfg, context_label="Planner")
+        if raw_text:
             try:
-                res = client.models.generate_content(
-                    model=model_name,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(
-                        response_mime_type="application/json",
-                        response_schema=PlanDecomposition,
-                        temperature=0.1
-                    ) if types else None
-                )
-                if res and res.text:
-                    parsed = json.loads(res.text.strip().replace("```json", "").replace("```", ""))
-                    return {
-                        "is_quantitative": bool(parsed.get("is_quantitative", False)) and is_strictly_quant,
-                        "is_document_summary": False,
-                        "sub_tasks": parsed.get("sub_tasks", [query]) or [query],
-                        "hyde_expansion": parsed.get("hyde_expansion", query) or query,
-                    }
+                parsed = json.loads(strip_json_fences(raw_text))
+                return {
+                    "is_quantitative": bool(parsed.get("is_quantitative", False)) and is_strictly_quant,
+                    "is_document_summary": False,
+                    "sub_tasks": parsed.get("sub_tasks", [query]) or [query],
+                    "hyde_expansion": parsed.get("hyde_expansion", query) or query,
+                }
             except Exception as e:
-                if "429" in str(e):
-                    continue
-                logger.warning(f"Planner LLM notice: {e}")
-                break
+                logger.warning(f"Planner JSON parse notice: {e}")
 
-        # Fast heuristic fallback
         return {
             "is_quantitative": is_strictly_quant,
             "is_document_summary": False,

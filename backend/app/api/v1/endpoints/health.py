@@ -2,8 +2,8 @@
 Health check and telemetry endpoint.
 """
 
+from backend.app.core.config import get_degraded_status, settings
 from fastapi import APIRouter
-from backend.app.core.config import settings, get_degraded_status
 
 router = APIRouter()
 

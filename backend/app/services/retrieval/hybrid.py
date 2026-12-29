@@ -1,11 +1,14 @@
 """
 NexusRAG 3-Way Hybrid Retrieval & Multi-Source Fusion Engine.
 Fuses Qdrant Dense Vectors + Lucene-Smoothed BM25 + Knowledge Graph (GraphRAG) via Reciprocal Rank Fusion.
-Resolves Parent Context Blocks for high-fidelity generation.
+Supports incremental multi-document indexing, disk persistence, and full index clearing.
 """
 
+import json
+import os
+from typing import Any, Dict, List, Optional
+
 import numpy as np
-from typing import List, Dict, Any, Optional
 
 try:
     from rank_bm25 import BM25Okapi
@@ -22,9 +25,9 @@ except ImportError:
 
 from backend.app.core.config import settings
 from backend.app.core.logging import logger
-from backend.app.services.retrieval.vector_store import VectorStoreService
 from backend.app.services.retrieval.graph_store import GraphStoreService
 from backend.app.services.retrieval.reranker import CrossEncoderReranker
+from backend.app.services.retrieval.vector_store import VectorStoreService
 
 
 class HybridRetrievalService:
@@ -40,50 +43,131 @@ class HybridRetrievalService:
         self,
         vector_service: Optional[VectorStoreService] = None,
         graph_service: Optional[GraphStoreService] = None,
-        reranker_service: Optional[CrossEncoderReranker] = None
+        reranker_service: Optional[CrossEncoderReranker] = None,
+        persist_path: Optional[str] = None,
     ):
         self.vector_store = vector_service or VectorStoreService()
         self.graph_store = graph_service or GraphStoreService()
         self.reranker = reranker_service or CrossEncoderReranker()
+        self.persist_path = persist_path
 
         self.child_chunks: List[Dict[str, Any]] = []
         self.parent_sections: Dict[str, Dict[str, Any]] = {}
         self.bm25: Optional[BM25Okapi] = None
 
+        if self.persist_path:
+            self._load_state()
+
+    def _rebuild_bm25(self) -> None:
+        if not self.child_chunks:
+            self.bm25 = None
+            return
+        corpus_tokens = [c["content"].lower().split() for c in self.child_chunks]
+        self.bm25 = BM25Okapi(corpus_tokens)
+        if hasattr(self.bm25, "idf"):
+            self.bm25.idf = {k: max(v, 0.25) for k, v in self.bm25.idf.items()}
+
+    def _save_state(self) -> None:
+        if not self.persist_path:
+            return
+        try:
+            os.makedirs(os.path.dirname(self.persist_path) or ".", exist_ok=True)
+            payload = {
+                "child_chunks": self.child_chunks,
+                "parent_sections": self.parent_sections,
+                "graph": self.graph_store.to_dict(),
+            }
+            with open(self.persist_path, "w", encoding="utf-8") as f:
+                json.dump(payload, f)
+        except Exception as e:
+            logger.warning(f"Failed to persist index state: {e}")
+
+    def _load_state(self) -> None:
+        if not self.persist_path or not os.path.exists(self.persist_path):
+            return
+        try:
+            with open(self.persist_path, "r", encoding="utf-8") as f:
+                payload = json.load(f)
+            self.child_chunks = payload.get("child_chunks", [])
+            self.parent_sections = payload.get("parent_sections", {})
+            self.graph_store.from_dict(payload.get("graph", {}))
+            self._rebuild_bm25()
+            if self.child_chunks and not settings.active_qdrant_url:
+                self.vector_store.index_chunks(self.child_chunks)
+            logger.info(
+                f"Restored index state: {len(self.child_chunks)} child chunks, "
+                f"{len(self.parent_sections)} parent sections."
+            )
+        except Exception as e:
+            logger.warning(f"Failed to load persisted index state: {e}")
+
     def build_index(
         self,
         child_chunks: List[Dict[str, Any]],
-        parent_sections: Dict[str, Dict[str, Any]]
+        parent_sections: Dict[str, Dict[str, Any]],
+        append: bool = True,
     ) -> Dict[str, Any]:
         """
         Indexes chunks into BM25, Qdrant Vector Store, and GraphRAG Knowledge Graph.
+        Appends incrementally by default so multiple document uploads accumulate.
         """
-        self.child_chunks = child_chunks
-        self.parent_sections = parent_sections
-
         if not child_chunks:
             return {"status": "empty", "indexed_chunks": 0, "graph_triples": 0}
 
-        # 1. Build Sparse BM25 Index with Lucene Smoothing Floor
-        corpus_tokens = [c["content"].lower().split() for c in child_chunks]
-        self.bm25 = BM25Okapi(corpus_tokens)
-        if hasattr(self.bm25, "idf"):
-            # Enforce non-negative IDF floor to prevent zero-scores on small corpora
-            self.bm25.idf = {k: max(v, 0.25) for k, v in self.bm25.idf.items()}
+        if append and self.child_chunks:
+            chunk_by_id = {c["chunk_id"]: c for c in self.child_chunks}
+            for c in child_chunks:
+                chunk_by_id[c["chunk_id"]] = c
+            self.child_chunks = list(chunk_by_id.values())
+            new_parents = {
+                pid: pdata for pid, pdata in parent_sections.items()
+                if pid not in self.parent_sections
+            }
+            self.parent_sections.update(parent_sections)
+        else:
+            if not append:
+                self.vector_store.clear_collection()
+                self.graph_store.clear()
+            self.child_chunks = list(child_chunks)
+            self.parent_sections = dict(parent_sections)
+            new_parents = parent_sections
 
-        # 2. Build Dense Qdrant Vector Store
+        # 1. Build Sparse BM25 Index with Lucene Smoothing Floor
+        self._rebuild_bm25()
+
+        # 2. Upsert new chunks into Qdrant Vector Store
         indexed_vectors = self.vector_store.index_chunks(child_chunks)
 
-        # 3. Build GraphRAG Knowledge Graph from Parent Sections
-        graph_triples = self.graph_store.build_graph_from_sections(parent_sections)
+        # 3. Extract GraphRAG triples only for newly added parent sections
+        graph_triples = self.graph_store.build_graph_from_sections(new_parents)
 
-        logger.info(f"Hybrid Index complete: {indexed_vectors} vector chunks, {graph_triples} graph relations.")
+        # 4. Persist state
+        self._save_state()
+
+        logger.info(
+            f"Hybrid Index complete: {indexed_vectors} vector chunks upserted, "
+            f"{len(self.child_chunks)} total chunks, {graph_triples} new graph relations."
+        )
         return {
             "status": "success",
             "indexed_chunks": len(child_chunks),
-            "parent_sections": len(parent_sections),
-            "graph_triples": graph_triples
+            "total_chunks": len(self.child_chunks),
+            "parent_sections": len(self.parent_sections),
+            "graph_triples": graph_triples,
         }
+
+    def clear(self) -> None:
+        """Clears all chunks, BM25 index, Qdrant vectors, Knowledge Graph, and persisted state."""
+        self.child_chunks = []
+        self.parent_sections = {}
+        self.bm25 = None
+        self.graph_store.clear()
+        self.vector_store.clear_collection()
+        if self.persist_path and os.path.exists(self.persist_path):
+            try:
+                os.remove(self.persist_path)
+            except Exception as e:
+                logger.warning(f"Failed to remove persisted state file: {e}")
 
     def sparse_search(self, query: str, top_k: int = settings.TOP_K_SPARSE) -> List[Dict[str, Any]]:
         """BM25 lexical search using clean query terms."""
@@ -109,10 +193,11 @@ class HybridRetrievalService:
         self,
         query: str,
         dense_query: Optional[str] = None,
-        top_n: int = settings.TOP_N_RERANK
+        top_n: int = settings.TOP_N_RERANK,
+        include_graph: bool = True,
     ) -> List[Dict[str, Any]]:
         """
-        Executes 3-way retrieval (Dense, Sparse, Graph), fuses results via RRF,
+        Executes retrieval (Dense, Sparse, and optionally Graph), fuses via RRF,
         reranks using FlashRank, and attaches Parent Section context.
         """
         if not self.child_chunks:
@@ -120,36 +205,31 @@ class HybridRetrievalService:
 
         clean_dense_query = dense_query or query
 
-        # 1. Parallel branch retrieval
         dense_hits = self.vector_store.search(clean_dense_query, top_k=settings.TOP_K_VECTOR)
         sparse_hits = self.sparse_search(query, top_k=settings.TOP_K_SPARSE)
-        graph_hits = self.graph_store.search_subgraph(query, top_k=settings.TOP_K_GRAPH)
+        graph_hits = self.graph_store.search_subgraph(query, top_k=settings.TOP_K_GRAPH) if include_graph else []
 
-        # 2. Reciprocal Rank Fusion (RRF)
         rrf_scores: Dict[str, float] = {}
         chunk_map: Dict[str, Dict[str, Any]] = {}
         k = settings.RRF_K
 
-        # Fuse Dense
         for rank, item in enumerate(dense_hits):
             cid = item["chunk_id"]
             rrf_scores[cid] = rrf_scores.get(cid, 0.0) + (1.0 / (k + rank + 1))
             chunk_map[cid] = item
 
-        # Fuse Sparse
         for rank, item in enumerate(sparse_hits):
             cid = item["chunk_id"]
             rrf_scores[cid] = rrf_scores.get(cid, 0.0) + (1.0 / (k + rank + 1))
             if cid not in chunk_map:
                 chunk_map[cid] = item
 
-        # Fuse Knowledge Graph Hits
         for rank, item in enumerate(graph_hits):
             cid = item["chunk_id"]
             rrf_scores[cid] = rrf_scores.get(cid, 0.0) + (1.0 / (k + rank + 1))
-            chunk_map[cid] = item
+            if cid not in chunk_map:
+                chunk_map[cid] = item
 
-        # Sort by composite RRF score
         sorted_cids = sorted(rrf_scores.keys(), key=lambda c: rrf_scores[c], reverse=True)
         candidate_chunks = []
         for cid in sorted_cids[:15]:
@@ -157,10 +237,8 @@ class HybridRetrievalService:
             c["rrf_score"] = rrf_scores[cid]
             candidate_chunks.append(c)
 
-        # 3. Cross-Encoder Reranking
         reranked = self.reranker.rerank(query, candidate_chunks, top_n=top_n)
 
-        # 4. Resolve Parent Section Context
         for item in reranked:
             pid = item.get("parent_id")
             if pid and pid in self.parent_sections:

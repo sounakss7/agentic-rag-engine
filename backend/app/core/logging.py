@@ -2,9 +2,9 @@
 Structured logging module for NexusRAG.
 """
 
-import sys
 import logging
-from typing import Any
+import sys
+
 
 def setup_logging(level: int = logging.INFO) -> logging.Logger:
     logger = logging.getLogger("NexusRAG")

@@ -4,8 +4,8 @@ Extracts clean text, preserves markdown tables, and handles scanned documents vi
 """
 
 import io
-import re
-from typing import List, Dict, Any, Tuple, Optional
+from typing import Any, Dict, List
+
 from PIL import Image
 
 try:
@@ -28,15 +28,8 @@ try:
 except ImportError:
     pytesseract = None
 
-from backend.app.core.config import settings, register_degraded
+from backend.app.core.llm import genai_types, generate_content_with_cascade
 from backend.app.core.logging import logger
-
-try:
-    from google import genai
-    from google.genai import types
-except ImportError:
-    genai = None
-    types = None
 
 
 class LayoutAwareParser:
@@ -44,14 +37,6 @@ class LayoutAwareParser:
     Parses unstructured and structured documents, extracting section headers,
     tables formatted as clean Markdown, and scanned text via Multimodal Vision OCR.
     """
-
-    def __init__(self):
-        self._genai_client = None
-
-    def _get_genai_client(self):
-        if self._genai_client is None and genai is not None and settings.active_gemini_key:
-            self._genai_client = genai.Client(api_key=settings.active_gemini_key)
-        return self._genai_client
 
     def parse_document(self, file_bytes: bytes, filename: str) -> List[Dict[str, Any]]:
         """
@@ -183,35 +168,29 @@ class LayoutAwareParser:
                 logger.info(f"Local Tesseract OCR skipped: {e}")
 
         # Tier 2: Gemini Multimodal Vision OCR
-        if unresolved:
-            client = self._get_genai_client()
-            if client:
-                try:
-                    prompt = (
-                        "Extract all text, headers, and tabular data from this document accurately. "
-                        "Format any tables cleanly as Markdown tables (| Col 1 | Col 2 |). "
-                        "Preserve exact numbers, dates, and currency symbols."
-                    )
-                    res = client.models.generate_content(
-                        model=settings.PRIMARY_LLM,
-                        contents=[
-                            types.Part.from_bytes(data=file_bytes, mime_type="application/pdf"),
-                            prompt
-                        ]
-                    )
-                    if res and res.text:
-                        extracted = res.text.strip()
-                        for p_num in unresolved:
-                            ocr_results.append({
-                                "page": p_num,
-                                "text": extracted,
-                                "tables": [],
-                                "ocr_used": True,
-                                "source": filename
-                            })
-                        unresolved.clear()
-                except Exception as e:
-                    logger.warning(f"Gemini Multimodal Vision PDF OCR error: {e}")
+        if unresolved and genai_types is not None:
+            prompt = (
+                "Extract all text, headers, and tabular data from this document accurately. "
+                "Format any tables cleanly as Markdown tables (| Col 1 | Col 2 |). "
+                "Preserve exact numbers, dates, and currency symbols."
+            )
+            extracted = generate_content_with_cascade(
+                contents=[
+                    genai_types.Part.from_bytes(data=file_bytes, mime_type="application/pdf"),
+                    prompt,
+                ],
+                context_label="VisionPDFOCR",
+            )
+            if extracted:
+                for p_num in unresolved:
+                    ocr_results.append({
+                        "page": p_num,
+                        "text": extracted,
+                        "tables": [],
+                        "ocr_used": True,
+                        "source": filename,
+                    })
+                unresolved.clear()
 
         return ocr_results
 
@@ -240,20 +219,18 @@ class LayoutAwareParser:
                     pass
 
             # Gemini Vision OCR fallback
-            if not text:
-                client = self._get_genai_client()
-                if client:
-                    buf = io.BytesIO()
-                    img.save(buf, format="JPEG", quality=95)
-                    res = client.models.generate_content(
-                        model=settings.PRIMARY_LLM,
-                        contents=[
-                            types.Part.from_bytes(data=buf.getvalue(), mime_type="image/jpeg"),
-                            "Thoroughly extract all text, data, and tables from this image as clean markdown."
-                        ]
-                    )
-                    if res and res.text:
-                        text = res.text.strip()
+            if not text and genai_types is not None:
+                buf = io.BytesIO()
+                img.save(buf, format="JPEG", quality=95)
+                extracted = generate_content_with_cascade(
+                    contents=[
+                        genai_types.Part.from_bytes(data=buf.getvalue(), mime_type="image/jpeg"),
+                        "Thoroughly extract all text, data, and tables from this image as clean markdown.",
+                    ],
+                    context_label="VisionImageOCR",
+                )
+                if extracted:
+                    text = extracted
         except Exception as e:
             text = f"[Image OCR parse failed: {e}]"
 
@@ -283,7 +260,7 @@ class LayoutAwareParser:
                 "ocr_used": False,
                 "source": filename
             }]
-        except Exception as e:
+        except Exception:
             return self._parse_text(file_bytes, filename)
 
     def _parse_text(self, file_bytes: bytes, filename: str) -> List[Dict[str, Any]]:

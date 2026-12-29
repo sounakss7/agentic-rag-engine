@@ -5,7 +5,7 @@ Re-scores and orders fused multi-source candidate passages with sub-millisecond 
 
 import os
 import tempfile
-from typing import List, Dict, Any, Optional
+from typing import Any, Dict, List, Optional
 
 try:
     from flashrank import Ranker, RerankRequest
@@ -13,7 +13,7 @@ except ImportError:
     Ranker = None
     RerankRequest = None
 
-from backend.app.core.config import settings, register_degraded, clear_degraded
+from backend.app.core.config import clear_degraded, register_degraded, settings
 from backend.app.core.logging import logger
 
 

@@ -3,7 +3,8 @@ NexusRAG Multi-Agent State Definition.
 TypedDict schema tracking execution traces, sub-task plans, code sandbox results, and critic feedback.
 """
 
-from typing import List, Dict, Any, Optional
+from typing import Any, Dict, List, Optional
+
 from typing_extensions import TypedDict
 
 

@@ -1,0 +1,93 @@
+[
+  {
+    "id": "q1_factual_hq",
+    "category": "factual",
+    "query": "Where is Apex Cloud Systems headquartered and what was its FY2025 total revenue?",
+    "expected_evidence": ["Austin, Texas", "842.0 million"],
+    "expected_answer": "$842.0 million in Austin, Texas"
+  },
+  {
+    "id": "q2_factual_acquisition",
+    "category": "factual",
+    "query": "Which company did Apex Cloud acquire in March 2025 and for how much?",
+    "expected_evidence": ["VectorMesh Analytics", "62.5 million"],
+    "expected_answer": "VectorMesh Analytics Ltd. for $62.5 million"
+  },
+  {
+    "id": "q3_factual_latency",
+    "category": "factual",
+    "query": "What reduced P99 query latency from 142 ms to 38 ms in FY2025?",
+    "expected_evidence": ["NVMe-backed storage", "38 ms"],
+    "expected_answer": "Migrating the metadata index to NVMe-backed storage nodes"
+  },
+  {
+    "id": "q4_table_margin",
+    "category": "tabular",
+    "query": "Which business segment had the highest FY2025 operating margin?",
+    "expected_evidence": ["Managed Data Platform", "34.0%"],
+    "expected_answer": "Managed Data Platform (34.0%)"
+  },
+  {
+    "id": "q5_quant_total_rev_growth",
+    "category": "quantitative",
+    "query": "Calculate the percentage increase in total revenue from FY2024 to FY2025.",
+    "expected_evidence": ["842.0", "680.0"],
+    "python_code": "rev_24, rev_25 = 680.0, 842.0\ngrowth = ((rev_25 - rev_24) / rev_24) * 100\nprint(f'{growth:.2f}%')",
+    "expected_numeric": "23.82%"
+  },
+  {
+    "id": "q6_quant_gpu_growth",
+    "category": "quantitative",
+    "query": "Compute the percentage growth of Cloud Compute & GPU revenue from FY2024 to FY2025.",
+    "expected_evidence": ["Cloud Compute & GPU", "448.0"],
+    "python_code": "gpu_24, gpu_25 = 310.0, 448.0\ngrowth = ((gpu_25 - gpu_24) / gpu_24) * 100\nprint(f'{growth:.2f}%')",
+    "expected_numeric": "44.52%"
+  },
+  {
+    "id": "q7_quant_net_cash",
+    "category": "quantitative",
+    "query": "Calculate net cash (cash minus long-term debt) at FY2025 year-end.",
+    "expected_evidence": ["215.4 million", "140.0 million"],
+    "python_code": "cash, debt = 215.4, 140.0\nprint(f'${cash - debt:.1f}M')",
+    "expected_numeric": "$75.4M"
+  },
+  {
+    "id": "q8_quant_opex_ratio",
+    "category": "quantitative",
+    "query": "Calculate FY2025 operating expenses as a percentage of FY2025 total revenue.",
+    "expected_evidence": ["495.0 million", "842.0 million"],
+    "python_code": "opex, rev = 495.0, 842.0\nprint(f'{(opex / rev) * 100:.2f}%')",
+    "expected_numeric": "58.79%"
+  },
+  {
+    "id": "q9_multihop_bank",
+    "category": "multihop_graph",
+    "query": "Which bank holds the revolving credit facility with a subsidiary of Apex Cloud Systems?",
+    "expected_evidence": ["Meridian Commercial Bank"],
+    "graph_seed": "Apex Cloud Systems Inc.",
+    "expected_answer": "Meridian Commercial Bank (via Helios Compute LLC)"
+  },
+  {
+    "id": "q10_multihop_campus",
+    "category": "multihop_graph",
+    "query": "Which data center campus is operated by the subsidiary of Apex Cloud Systems?",
+    "expected_evidence": ["Ashburn AI Data Center"],
+    "graph_seed": "Apex Cloud Systems Inc.",
+    "expected_answer": "Ashburn AI Data Center campus (operated by Helios Compute LLC)"
+  },
+  {
+    "id": "q11_multihop_zurich",
+    "category": "multihop_graph",
+    "query": "Where are R&D operations located for the company acquired by Apex Cloud Systems in March 2025?",
+    "expected_evidence": ["Zurich, Switzerland"],
+    "graph_seed": "Apex Cloud Systems Inc.",
+    "expected_answer": "Zurich, Switzerland (VectorMesh Analytics Ltd.)"
+  },
+  {
+    "id": "q12_negative_control",
+    "category": "negative_control",
+    "query": "What was the dividend per share paid to shareholders in FY2025?",
+    "expected_evidence": [],
+    "expected_answer": "Not reported in the document"
+  }
+]

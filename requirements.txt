@@ -1,7 +1,8 @@
 fastapi>=0.111.0
 uvicorn>=0.30.0
+python-multipart>=0.0.9
 streamlit>=1.35.0
-google-genai>=0.1.1
+google-genai>=1.0.0
 qdrant-client>=1.9.0
 networkx>=3.2.0
 rank-bm25>=0.2.2

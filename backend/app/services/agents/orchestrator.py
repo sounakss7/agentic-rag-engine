@@ -4,18 +4,17 @@ Compiles the dynamic, self-correcting StateGraph workflow and provides real-time
 """
 
 import time
-from typing import Dict, Any, List, Optional, Generator, AsyncGenerator
-from langgraph.graph import StateGraph, START, END
+from typing import Any, Dict, Generator, List, Optional
 
 from backend.app.core.config import settings
-from backend.app.core.logging import logger
-from backend.app.services.retrieval.hybrid import HybridRetrievalService
-from backend.app.services.agents.state import NexusAgentState
-from backend.app.services.agents.planner import MasterPlannerAgent
-from backend.app.services.agents.researchers import ResearchSpecialists
 from backend.app.services.agents.code_executor import CodeExecutionSandbox
 from backend.app.services.agents.critic import CitationVerificationCritic
+from backend.app.services.agents.planner import MasterPlannerAgent
+from backend.app.services.agents.researchers import ResearchSpecialists
+from backend.app.services.agents.state import NexusAgentState
 from backend.app.services.agents.synthesizer import AnswerSynthesizer
+from backend.app.services.retrieval.hybrid import HybridRetrievalService
+from langgraph.graph import END, START, StateGraph
 
 
 class NexusOrchestrator:
@@ -46,13 +45,16 @@ class NexusOrchestrator:
         is_summary = plan_meta.get("is_document_summary", False)
         hyde = plan_meta.get("hyde_expansion", query)
 
-        trace.append(f"   [+] Decomposed into {len(sub_tasks)} sub-tasks. Quantitative Mode: {is_quant}. Document Summary: {is_summary}")
+        trace.append(
+            f"   [+] Decomposed into {len(sub_tasks)} sub-tasks. "
+            f"Quantitative Mode: {is_quant}. Document Summary: {is_summary}"
+        )
         return {
             "is_quantitative": is_quant,
             "is_document_summary": is_summary,
             "plan": [{"task_id": f"t_{i}", "query": q} for i, q in enumerate(sub_tasks)],
             "hyde_expansion": hyde,
-            "node_trace": trace
+            "node_trace": trace,
         }
 
     def vector_graph_node(self, state: NexusAgentState) -> Dict[str, Any]:
@@ -72,7 +74,7 @@ class NexusOrchestrator:
             sub_tasks=sub_tasks,
             hyde_expansion=hyde,
             enabled_specialists=enabled,
-            is_summary=is_summary
+            is_summary=is_summary,
         )
         dur = round(time.time() - t_start, 2)
 
@@ -80,7 +82,10 @@ class NexusOrchestrator:
         graph_facts = res.get("graph_facts", [])
         web_hits = res.get("web_documents", [])
 
-        trace.append(f"   [+] Parallel retrieval completed simultaneously in {dur}s: {len(doc_chunks)} chunks, {len(graph_facts)} graph facts, {len(web_hits)} web sources.")
+        trace.append(
+            f"   [+] Parallel retrieval completed in {dur}s: "
+            f"{len(doc_chunks)} chunks, {len(graph_facts)} graph facts, {len(web_hits)} web sources."
+        )
 
         all_docs = doc_chunks + web_hits
         src_label = "Qdrant Vector Store & Knowledge Graph"
@@ -91,11 +96,11 @@ class NexusOrchestrator:
 
         return {
             "retrieved_documents": all_docs,
-            "graded_documents": all_docs if is_summary or web_hits else [],
+            "graded_documents": [],
             "graph_facts": graph_facts,
             "web_documents": web_hits,
             "source_type": src_label,
-            "node_trace": trace
+            "node_trace": trace,
         }
 
     def context_grader_node(self, state: NexusAgentState) -> Dict[str, Any]:
@@ -109,7 +114,7 @@ class NexusOrchestrator:
         trace.append(f"   [+] Passed {len(graded)}/{len(docs)} chunks. Fallback Required: {fallback_needed}")
         return {
             "graded_documents": graded,
-            "node_trace": trace
+            "node_trace": trace,
         }
 
     def web_fallback_node(self, state: NexusAgentState) -> Dict[str, Any]:
@@ -124,7 +129,7 @@ class NexusOrchestrator:
             "web_documents": web_hits,
             "graded_documents": web_hits if not state.get("graded_documents") else state["graded_documents"] + web_hits,
             "source_type": "Corrected via Live Web Grounding (Tavily)",
-            "node_trace": trace
+            "node_trace": trace,
         }
 
     def code_executor_node(self, state: NexusAgentState) -> Dict[str, Any]:
@@ -147,7 +152,7 @@ class NexusOrchestrator:
         return {
             "code_generated": python_code,
             "code_execution_result": code_out,
-            "node_trace": trace
+            "node_trace": trace,
         }
 
     def synthesizer_node(self, state: NexusAgentState) -> Dict[str, Any]:
@@ -167,22 +172,22 @@ class NexusOrchestrator:
             context_chunks=docs,
             graph_facts=graph_facts,
             code_result=code_result,
-            critic_feedback=feedback
+            critic_feedback=feedback,
         )
 
         src_type = state.get("source_type") or ("Retrieved from Qdrant & Knowledge Graph" if docs else "Unresolved Context")
-        trace.append(f"   [+] Synthesis complete. Confidence: {conf*100:.0f}%. Source: {src_type}")
+        trace.append(f"   [+] Synthesis complete. Confidence: {conf * 100:.0f}%. Source: {src_type}")
         return {
             "draft_answer": answer,
             "final_answer": answer,
             "confidence_score": conf,
             "citations": citations,
             "source_type": src_type,
-            "node_trace": trace
+            "node_trace": trace,
         }
 
     def critic_node(self, state: NexusAgentState) -> Dict[str, Any]:
-        """Node 7: Fact-Checking & Citation Verification Critic with Fast-Path validation."""
+        """Node 7: Fact-Checking & Citation Verification Critic."""
         query = state["query"]
         draft = state.get("draft_answer", "")
         docs = state.get("graded_documents", [])
@@ -190,28 +195,17 @@ class NexusOrchestrator:
         count = state.get("refinement_count", 0)
         trace = list(state.get("node_trace", []))
 
-        # Fast-Path: If bracket citations exist or context is empty, pass immediately without extra LLM delay
-        has_citations = "[" in draft and "]" in draft
-        if has_citations or not docs:
-            trace.append("[Node 7: Verification Critic] Fast-path passed: verified numerical citation grounding.")
-            return {
-                "critic_passed": True,
-                "critic_feedback": "Verified citation grounding.",
-                "refinement_count": count + 1,
-                "node_trace": trace
-            }
-
-        trace.append("[Node 7: Verification Critic] Verifying factual grounding and citation precision...")
+        trace.append("[Node 7: Verification Critic] Verifying citation indices and factual grounding...")
         report = self.critic.review_answer(query, draft, docs, code_out)
         passed = report.get("critic_passed", True)
         feedback = report.get("critic_feedback", "")
-        trace.append(f"   [+] Verification Result: Passed={passed}, Score={report.get('critic_score')}. Feedback: {feedback}")
+        trace.append(f"   [+] Verification Result: Passed={passed}, Score={report.get('critic_score')}. {feedback}")
 
         return {
             "critic_passed": passed,
             "critic_feedback": feedback,
             "refinement_count": count + 1,
-            "node_trace": trace
+            "node_trace": trace,
         }
 
     # ==================== ROUTING LOGIC ====================
@@ -261,7 +255,7 @@ class NexusOrchestrator:
                 "web_fallback": "web_fallback",
                 "code_executor": "code_executor",
                 "synthesizer": "synthesizer",
-            }
+            },
         )
 
         workflow.add_conditional_edges(
@@ -270,7 +264,7 @@ class NexusOrchestrator:
             {
                 "code_executor": "code_executor",
                 "synthesizer": "synthesizer",
-            }
+            },
         )
 
         workflow.add_edge("code_executor", "synthesizer")
@@ -281,8 +275,8 @@ class NexusOrchestrator:
             self.route_after_critic,
             {
                 "synthesizer": "synthesizer",
-                END: END
-            }
+                END: END,
+            },
         )
 
         return workflow.compile()
@@ -291,7 +285,7 @@ class NexusOrchestrator:
         self,
         query: str,
         enabled_specialists: Optional[List[str]] = None,
-        chat_history: Optional[List[Dict[str, Any]]] = None
+        chat_history: Optional[List[Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
         """Executes the full NexusRAG autonomous multi-agent workflow."""
         initial_state: NexusAgentState = {
@@ -317,7 +311,7 @@ class NexusOrchestrator:
             "critic_passed": True,
             "critic_feedback": "",
             "refinement_count": 0,
-            "node_trace": []
+            "node_trace": [],
         }
 
         return self.graph.invoke(initial_state)
@@ -326,27 +320,31 @@ class NexusOrchestrator:
         self,
         query: str,
         enabled_specialists: Optional[List[str]] = None,
-        chat_history: Optional[List[Dict[str, Any]]] = None
+        chat_history: Optional[List[Dict[str, Any]]] = None,
     ) -> Generator[Dict[str, Any], None, None]:
         """
-        Executes parallel multi-agent research with real-time step and token streaming.
+        Executes parallel multi-agent research with real-time step, token, and critic streaming.
         Yields:
             {"type": "status", "message": "..."}
             {"type": "token", "content": "..."}
             {"type": "final_result", "data": {...}}
         """
-        trace = []
+        trace: List[str] = []
         active_specs = enabled_specialists or ["vector", "graph"]
 
         # Step 1: Planning
         yield {"type": "status", "message": "🧠 Master Planner analyzing intent & decomposing query..."}
-        trace.append("[Node 1: Master Planner] Analyzing intent, decomposing query & expanding HyDE...")
+        step1 = "[Node 1: Master Planner] Analyzing intent, decomposing query & expanding HyDE..."
+        trace.append(step1)
         plan_meta = self.planner.plan_query(query, chat_history or [])
         sub_tasks = plan_meta.get("sub_tasks", [query])
         is_quant = plan_meta.get("is_quantitative", False)
         is_summary = plan_meta.get("is_document_summary", False)
         hyde = plan_meta.get("hyde_expansion", query)
-        trace.append(f"   [+] Decomposed into {len(sub_tasks)} sub-tasks. Quantitative Mode: {is_quant}. Document Summary: {is_summary}")
+        trace.append(
+            f"   [+] Decomposed into {len(sub_tasks)} sub-tasks. "
+            f"Quantitative Mode: {is_quant}. Document Summary: {is_summary}"
+        )
 
         # Step 2: Parallel Multi-Specialist Dispatch
         specs_display = ", ".join([s.title() for s in active_specs])
@@ -359,19 +357,22 @@ class NexusOrchestrator:
             sub_tasks=sub_tasks,
             hyde_expansion=hyde,
             enabled_specialists=active_specs,
-            is_summary=is_summary
+            is_summary=is_summary,
         )
         dur = round(time.time() - t_start, 2)
         doc_chunks = res.get("doc_chunks", [])
         graph_facts = res.get("graph_facts", [])
         web_hits = res.get("web_documents", [])
-        trace.append(f"   [+] Parallel retrieval completed simultaneously in {dur}s: {len(doc_chunks)} chunks, {len(graph_facts)} graph facts, {len(web_hits)} web hits.")
+        trace.append(
+            f"   [+] Parallel retrieval completed in {dur}s: "
+            f"{len(doc_chunks)} chunks, {len(graph_facts)} graph facts, {len(web_hits)} web hits."
+        )
 
         all_docs = doc_chunks + web_hits
 
         # Step 3: Context Grading & Corrective Fallback
         graded = all_docs
-        if not is_summary and not web_hits and all_docs:
+        if not is_summary and all_docs:
             yield {"type": "status", "message": "⚖️ Grading candidate chunk relevance..."}
             trace.append("[Node 3: Context Grader] Evaluating chunk relevance in single batched judge call...")
             graded, fallback_needed = self.researchers.grade_context_batch(query, all_docs)
@@ -381,6 +382,11 @@ class NexusOrchestrator:
                 trace.append("[Node 4: Deep Web Researcher] Corrective routing triggered; querying live web...")
                 web_hits = self.researchers.execute_web_search(query)
                 graded = web_hits
+        elif not all_docs and "web" not in active_specs and settings.active_tavily_key:
+            yield {"type": "status", "message": "🌐 Corrective routing: Searching live web via Tavily..."}
+            trace.append("[Node 4: Deep Web Researcher] Corrective routing triggered; querying live web...")
+            web_hits = self.researchers.execute_web_search(query)
+            graded = web_hits
 
         # Step 4: Python Code Sandbox Execution
         code_out = None
@@ -402,7 +408,7 @@ class NexusOrchestrator:
             chat_history=chat_history or [],
             context_chunks=graded,
             graph_facts=graph_facts,
-            code_result=code_out
+            code_result=code_out,
         )
 
         full_text = []
@@ -411,10 +417,18 @@ class NexusOrchestrator:
             yield {"type": "token", "content": token}
 
         final_answer = "".join(full_text)
-        trace.append(f"   [+] Token streaming complete. Confidence: {conf*100:.0f}%.")
+        trace.append(f"   [+] Token streaming complete. Confidence: {conf * 100:.0f}%.")
 
-        # Step 6: Instant Fact-Check Verification
-        trace.append("[Node 7: Verification Critic] Fast-path passed: verified numerical citation grounding.")
+        # Step 6: Real Citation & Grounding Verification
+        yield {"type": "status", "message": "🛡️ Verifying citations and factual grounding..."}
+        trace.append("[Node 7: Verification Critic] Verifying citation indices and factual grounding...")
+        critic_report = self.critic.review_answer(query, final_answer, graded, code_out)
+        critic_passed = critic_report.get("critic_passed", True)
+        critic_feedback = critic_report.get("critic_feedback", "")
+        trace.append(
+            f"   [+] Verification Result: Passed={critic_passed}, "
+            f"Score={critic_report.get('critic_score')}. {critic_feedback}"
+        )
 
         src_label = "Qdrant Vector Store & Knowledge Graph"
         if web_hits and not doc_chunks:
@@ -430,8 +444,9 @@ class NexusOrchestrator:
             "citations": citations,
             "code_generated": python_code,
             "code_execution_result": code_out,
+            "critic_passed": critic_passed,
+            "critic_feedback": critic_feedback,
             "node_trace": trace,
-            "graded_documents": graded
+            "graded_documents": graded,
         }
         yield {"type": "final_result", "data": final_payload}
-
