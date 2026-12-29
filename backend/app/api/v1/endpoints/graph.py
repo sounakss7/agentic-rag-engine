@@ -2,9 +2,10 @@
 Knowledge Graph visualization endpoints (tenant-isolated).
 """
 
+from fastapi import APIRouter, Depends
+
 from backend.app.core.container import ServiceContainer, get_container
 from backend.app.core.security import validate_tenant_id
-from fastapi import APIRouter, Depends
 
 router = APIRouter()
 

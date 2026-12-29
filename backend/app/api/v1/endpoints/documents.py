@@ -5,12 +5,13 @@ All operations are isolated by X-Tenant-ID.
 
 from typing import Any, Dict, Optional
 
-from backend.app.core.config import settings
-from backend.app.core.container import ServiceContainer, get_container
-from backend.app.core.security import validate_tenant_id
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+
+from backend.app.core.config import settings
+from backend.app.core.container import ServiceContainer, get_container
+from backend.app.core.security import validate_tenant_id
 
 router = APIRouter()
 

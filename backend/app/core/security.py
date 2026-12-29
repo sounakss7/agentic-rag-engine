@@ -9,8 +9,9 @@ import time
 from collections import defaultdict, deque
 from typing import Deque, Dict, Optional
 
-from backend.app.core.config import settings
 from fastapi import Depends, Header, HTTPException, Request
+
+from backend.app.core.config import settings
 
 _TENANT_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
 

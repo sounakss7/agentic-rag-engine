@@ -4,9 +4,10 @@ Applies API key authentication and sliding-window rate limiting to operational e
 while keeping health diagnostics publicly reachable for container probes.
 """
 
+from fastapi import APIRouter, Depends
+
 from backend.app.api.v1.endpoints import chat, documents, evaluate, graph, health
 from backend.app.core.security import enforce_rate_limit, require_api_auth
-from fastapi import APIRouter, Depends
 
 api_router = APIRouter()
 

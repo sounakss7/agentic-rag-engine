@@ -19,6 +19,9 @@ import time
 from pathlib import Path
 from unittest.mock import MagicMock
 
+from fastapi.testclient import TestClient
+from PIL import Image
+
 import backend.app.core.container as container_mod
 from backend.app.core.config import settings
 from backend.app.core.security import rate_limiter
@@ -32,8 +35,6 @@ from backend.app.services.retrieval.graph_store import GraphStoreService
 from backend.app.services.retrieval.hybrid import HybridRetrievalService
 from backend.app.services.retrieval.vector_store import VectorStoreService
 from evals.run_benchmark import run_benchmark
-from fastapi.testclient import TestClient
-from PIL import Image
 
 
 def test_streamlit_ui_is_decoupled_from_backend_internals():

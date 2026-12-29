@@ -8,11 +8,12 @@ import json
 import threading
 from typing import Any, Dict, List, Optional
 
-from backend.app.core.container import ServiceContainer, get_container
-from backend.app.core.security import validate_tenant_id
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+
+from backend.app.core.container import ServiceContainer, get_container
+from backend.app.core.security import validate_tenant_id
 
 router = APIRouter()
 

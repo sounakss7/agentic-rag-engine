@@ -5,12 +5,13 @@ Provides asynchronous endpoints, SSE streaming, OpenAPI docs, and CORS middlewar
 
 from contextlib import asynccontextmanager
 
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
 from backend.app.api.v1.router import api_router
 from backend.app.core.config import settings
 from backend.app.core.container import get_container
 from backend.app.core.logging import logger
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 
 
 @asynccontextmanager

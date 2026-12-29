@@ -4,9 +4,10 @@ Evaluation and benchmarking endpoints (RAGAS Faithfulness, Precision, F1).
 
 from typing import List
 
-from backend.app.core.container import ServiceContainer, get_container
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
+
+from backend.app.core.container import ServiceContainer, get_container
 
 router = APIRouter()
 

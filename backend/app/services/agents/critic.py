@@ -8,6 +8,8 @@ import json
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
+from pydantic import BaseModel, Field
+
 from backend.app.core.llm import (
     genai_types,
     generate_content_with_cascade,
@@ -15,7 +17,6 @@ from backend.app.core.llm import (
     strip_json_fences,
 )
 from backend.app.core.logging import logger
-from pydantic import BaseModel, Field
 
 
 class CriticReport(BaseModel):

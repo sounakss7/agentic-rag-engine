@@ -6,6 +6,8 @@ Compiles the dynamic, self-correcting StateGraph workflow and provides real-time
 import time
 from typing import Any, Dict, Generator, List, Optional
 
+from langgraph.graph import END, START, StateGraph
+
 from backend.app.core.config import settings
 from backend.app.services.agents.code_executor import CodeExecutionSandbox
 from backend.app.services.agents.critic import CitationVerificationCritic
@@ -14,7 +16,6 @@ from backend.app.services.agents.researchers import ResearchSpecialists
 from backend.app.services.agents.state import NexusAgentState
 from backend.app.services.agents.synthesizer import AnswerSynthesizer
 from backend.app.services.retrieval.hybrid import HybridRetrievalService
-from langgraph.graph import END, START, StateGraph
 
 
 class NexusOrchestrator:

@@ -10,10 +10,11 @@ from collections import deque
 from typing import Any, Dict, List, Tuple
 
 import networkx as nx
+from pydantic import BaseModel, Field
+
 from backend.app.core.config import settings
 from backend.app.core.llm import genai_types, generate_content_with_cascade, strip_json_fences
 from backend.app.core.logging import logger
-from pydantic import BaseModel, Field
 
 _STOP_WORDS = frozenset({
     "what", "when", "where", "which", "whom", "whose", "why", "how",

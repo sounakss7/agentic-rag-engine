@@ -7,8 +7,9 @@ Preserves Markdown tables without fragmentation.
 import uuid
 from typing import Any, Dict, List, Tuple
 
-from backend.app.core.config import settings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+from backend.app.core.config import settings
 
 
 class HierarchicalChunker:
