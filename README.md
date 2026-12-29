@@ -17,6 +17,21 @@ A multi-tenant FastAPI + LangGraph retrieval and research engine combining **Lay
 
 ---
 
+## Live Demo Preview
+
+![NexusRAG Live Demo Walkthrough](docs/demo_preview.gif)
+
+<details>
+<summary>View Individual Screenshots (Research Chat, Knowledge Graph Explorer, Parent-Child Inspector)</summary>
+
+| Autonomous Research Chat (SSE + Sandbox) | GraphRAG Knowledge Graph Explorer | Parent-Child Chunk Inspector |
+| :---: | :---: | :---: |
+| ![Research Chat](docs/ui_chat.png) | ![Knowledge Graph](docs/ui_graph.png) | ![Parent-Child Inspector](docs/ui_inspector.png) |
+
+</details>
+
+---
+
 ## Overview
 
 Standard vector-only RAG pipelines fail on four production patterns:

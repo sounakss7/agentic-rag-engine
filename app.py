@@ -133,7 +133,7 @@ with st.sidebar:
                         if resp.status_code == 202 and "job_id" in data:
                             job_id = data["job_id"]
                             while data.get("status") in ("queued", "processing"):
-                                time.sleep(0.3)
+                                time.sleep(1.5)
                                 poll = client.get(
                                     f"{st.session_state.api_base_url}/api/v1/jobs/{job_id}",
                                     headers=_headers(),
